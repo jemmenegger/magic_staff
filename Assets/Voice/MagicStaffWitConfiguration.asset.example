@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae5a46bda3295124c99b0e6537ac7252, type: 3}
+  m_Name: MagicStaffWitConfiguration
+  m_EditorClassIdentifier: 
+  _clientAccessToken: YOUR_WIT_SERVER_ACCESS_TOKEN
+  editorVersionTag: 
+  buildVersionTag: 
+  _appInfo:
+    name: magicstaff
+    id: 4060510407579324
+    lang: en
+    isPrivate: 1
+    createdAt: 
+    trainingStatus: 0
+    lastTrainDuration: 0
+    lastTrainedAt: 
+    nextTrainAt: 
+    intents:
+    - id: 1957032928303458
+      name: summon_spell
+      entities: []
+    entities: []
+    traits: []
+    versionTags: []
+    voices: []
+  _configData: []
+  _configurationId: 
+  _requestType: 0
+  _requestTimeoutMs: 10000
+  endpointConfiguration:
+    _uriScheme: 
+    _authority: 
+    _port: 0
+    _witApiVersion: 
+    _message: 
+    _speech: 
+    _dictation: 
+    _synthesize: 
+    _event: 
+    _converse: 
+  isDemoOnly: 0
+  useIntentAttributes: 1
+  useConduit: 0
+  _manifestLocalPath: 
+  excludedAssemblies: []
+  relaxedResolution: 0

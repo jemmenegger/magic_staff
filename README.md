@@ -29,7 +29,15 @@ Unity VR project for magic staff / wand tracking on Meta Quest using OpenXR and 
 
    Then fill in your local `serverAddress` and `accessToken` values.
 
-4. Open `Assets/Scenes/StaffTrackingTest.unity` and build for Android.
+4. Copy Wit.ai voice settings (required for "summon" voice command):
+
+   ```bash
+   cp Assets/Voice/MagicStaffWitConfiguration.asset.example Assets/Voice/MagicStaffWitConfiguration.asset
+   ```
+
+   Paste your [Wit.ai](https://wit.ai) **Server Access Token** into `_clientAccessToken`. In Wit, use intent `summon_spell` with utterances like "summon", then **Train & Publish**.
+
+5. Open `Assets/StaffTrackingTest.unity` and build for Android (Quest). Grant microphone permission on first run.
 
 ## Project Structure
 

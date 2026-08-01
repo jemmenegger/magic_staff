@@ -96,3 +96,6 @@ InitTestScene*.unity*
 
 # Local dev credentials (copy from DevAgentSettings.asset.example)
 Assets/Resources/DevAgentSettings.asset
+
+# Wit.ai server access token (copy from MagicStaffWitConfiguration.asset.example)
+Assets/Voice/MagicStaffWitConfiguration.asset
