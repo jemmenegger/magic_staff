@@ -26,8 +26,11 @@ MonoBehaviour:
     lastTrainedAt: 
     nextTrainAt: 
     intents:
-    - id: 1957032928303458
-      name: summon_spell
+    - id: 
+      name: vocare
+      entities: []
+    - id: 
+      name: fulminis_ictus
       entities: []
     entities: []
     traits: []

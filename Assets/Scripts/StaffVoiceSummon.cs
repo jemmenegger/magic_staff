@@ -9,8 +9,10 @@ using Oculus.VoiceSDK.Utilities;
 using UnityEngine;
 
 /// <summary>
-/// Listens for a voice keyword (default "summon") and arms circle drawing for a short window.
-/// Requires a Wit.ai configuration with a matching intent/utterance.
+/// Voice workflow:
+/// "Unveil" arms drawing (crystal stays dim).
+/// "eclipse of the seven skies" while drawing queues stage 3.
+/// Circle completion applies crystal light + ding (stage 3 only).
 /// </summary>
 public class StaffVoiceSummon : MonoBehaviour
 {
@@ -19,45 +21,58 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] WitConfiguration witConfiguration;
     [SerializeField] StaffSpellDrawer spellDrawer;
 
-    [Header("Command")]
-    [Tooltip("Wit.ai intent name (must match dashboard, e.g. summon_spell).")]
-    [SerializeField] string intentName = "summon_spell";
-    [Tooltip("Substring match on live transcription (matches utterances like \"summon\").")]
-    [SerializeField] string keyword = "summon";
-    [SerializeField] float drawWindowSeconds = 5f;
+    [Header("Unveil (arm drawing — no crystal glow yet)")]
+    [SerializeField] string armIntents = "unveil";
+    [SerializeField] string armKeywords = "unveil";
+
+    [Header("Eclipse of the seven skies (say while drawing)")]
+    [SerializeField] string enhanceIntents = "eclipse_of_the_seven_skies,eclipse";
+    [SerializeField] string enhanceKeywords = "eclipse of the seven skies,eclipse,seven skies";
+
+    [SerializeField] float drawWindowSeconds = 8f;
     [SerializeField] bool listenContinuously = true;
 
     [Header("Voice SDK")]
-    [Tooltip("Direct Wit connection works best for custom Wit apps on Quest.")]
     [SerializeField] bool usePlatformServices = false;
 
     [Header("Testing without voice")]
     [SerializeField] bool allowLeftControllerXTest = true;
+    [SerializeField] bool allowLeftControllerYTest = true;
 
     string _status = "Voice not ready";
     string _lastHeard = "";
     string _lastIntent = "";
+    string _lastVoiceAction = "—";
     float _reactivateAt;
-    float _lastTriggerTime = -999f;
+    float _lastArmTime = -999f;
+    float _lastEnhanceTime = -999f;
     Coroutine _bootCoroutine;
+    string[] _armIntentList;
+    string[] _armKeywordList;
+    string[] _enhanceIntentList;
+    string[] _enhanceKeywordList;
 
-    public string DiagnosticLines
-    {
-        get
-        {
-            var lines = $"Voice: {_status}";
-            if (!string.IsNullOrEmpty(_lastHeard))
-                lines += $"\nHeard: {_lastHeard}";
-            if (!string.IsNullOrEmpty(_lastIntent))
-                lines += $"\nIntent: {_lastIntent}";
-            return lines;
-        }
-    }
+    public string MicStatusLine => $"Voice: {_status}";
+    public string LastHeardDisplay => string.IsNullOrEmpty(_lastHeard) ? "—" : _lastHeard;
+    public string LastIntentDisplay => string.IsNullOrEmpty(_lastIntent) ? "—" : _lastIntent;
+    public string LastVoiceAction => _lastVoiceAction;
+    public bool IsMicListening => voiceExperience != null && voiceExperience.Active;
+
+    public string DiagnosticLines =>
+        MicStatusLine +
+        (string.IsNullOrEmpty(_lastHeard) ? "" : $"\nHeard: {_lastHeard}") +
+        (string.IsNullOrEmpty(_lastIntent) ? "" : $"\nIntent: {_lastIntent}") +
+        $"\nAction: {_lastVoiceAction}";
 
     void Awake()
     {
         if (spellDrawer == null)
             spellDrawer = GetComponent<StaffSpellDrawer>();
+
+        _armIntentList = SplitTokens(armIntents);
+        _armKeywordList = SplitTokens(armKeywords);
+        _enhanceIntentList = SplitTokens(enhanceIntents);
+        _enhanceKeywordList = SplitTokens(enhanceKeywords);
     }
 
     void Start()
@@ -84,10 +99,12 @@ public class StaffVoiceSummon : MonoBehaviour
     IEnumerator BootVoice()
     {
         _status = "Starting…";
+        _lastVoiceAction = "Booting voice…";
 
         if (!EnsureVoiceSetup())
         {
             _status = "No Wit config";
+            _lastVoiceAction = "Missing Wit config";
             yield break;
         }
 
@@ -102,6 +119,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (!MicPermissionsManager.HasMicPermission())
         {
             _status = "Allow microphone";
+            _lastVoiceAction = "Waiting for mic permission";
             MicPermissionsManager.RequestMicPermission(_ => { });
             while (!MicPermissionsManager.HasMicPermission())
                 yield return null;
@@ -116,6 +134,7 @@ public class StaffVoiceSummon : MonoBehaviour
             if (!string.IsNullOrEmpty(sendError))
             {
                 _status = "Config error";
+                _lastVoiceAction = sendError;
                 Debug.LogWarning($"StaffVoiceSummon: {sendError}", this);
                 yield break;
             }
@@ -131,6 +150,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (!voiceExperience.CanActivateAudio() || !voiceExperience.CanSend())
         {
             _status = "Voice init failed";
+            _lastVoiceAction = "Voice init failed";
             Debug.LogWarning(
                 $"StaffVoiceSummon: mic={voiceExperience.GetActivateAudioError()} send={voiceExperience.GetSendError()}",
                 this);
@@ -138,6 +158,7 @@ public class StaffVoiceSummon : MonoBehaviour
         }
 
         _status = "Listening…";
+        _lastVoiceAction = "Listening";
         StartListening();
     }
 
@@ -149,7 +170,13 @@ public class StaffVoiceSummon : MonoBehaviour
         if (allowLeftControllerXTest
             && OVRInput.GetDown(OVRInput.Button.Two, OVRInput.Controller.LTouch))
         {
-            TriggerDrawWindow("Left X test");
+            TriggerArmDrawing("Left X test");
+        }
+
+        if (allowLeftControllerYTest
+            && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.LTouch))
+        {
+            TriggerEnhance("Left Y test");
         }
     }
 
@@ -210,6 +237,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (!string.IsNullOrEmpty(sendError))
         {
             _status = "Config error";
+            _lastVoiceAction = sendError;
             Debug.LogWarning($"StaffVoiceSummon: {sendError}", this);
             return;
         }
@@ -218,6 +246,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (!string.IsNullOrEmpty(error))
         {
             _status = "Mic error";
+            _lastVoiceAction = error;
             Debug.LogWarning($"StaffVoiceSummon: {error}", this);
             return;
         }
@@ -225,6 +254,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (!voiceExperience.CanActivateAudio() || !voiceExperience.CanSend())
         {
             _status = "Activate failed";
+            _lastVoiceAction = "Activate failed";
             Debug.LogWarning(
                 $"StaffVoiceSummon: Cannot activate. mic={voiceExperience.GetActivateAudioError()} send={voiceExperience.GetSendError()}",
                 this);
@@ -234,6 +264,8 @@ public class StaffVoiceSummon : MonoBehaviour
 
         voiceExperience.Activate();
         _status = "Listening…";
+        if (_lastVoiceAction == "Activate failed" || _lastVoiceAction == "Listening")
+            _lastVoiceAction = "Mic listening";
     }
 
     void OnStartListening()
@@ -250,6 +282,7 @@ public class StaffVoiceSummon : MonoBehaviour
     void OnVoiceError(string _, string message)
     {
         _status = "Voice error";
+        _lastVoiceAction = $"Error: {message}";
         Debug.LogWarning($"StaffVoiceSummon voice error: {message}", this);
         if (listenContinuously)
             _reactivateAt = Time.time + 1f;
@@ -263,13 +296,16 @@ public class StaffVoiceSummon : MonoBehaviour
         var intent = response.GetIntentName();
         _lastIntent = string.IsNullOrEmpty(intent) ? "(none)" : intent;
 
-        if (string.IsNullOrEmpty(intent))
+        if (MatchesAnyIntent(intent, _armIntentList))
+        {
+            TriggerArmDrawing($"Intent \"{intent}\"");
             return;
+        }
 
-        if (!intent.Equals(intentName, System.StringComparison.OrdinalIgnoreCase))
-            return;
-
-        TriggerDrawWindow($"Intent \"{intent}\"");
+        if (MatchesAnyIntent(intent, _enhanceIntentList))
+            TriggerEnhance($"Intent \"{intent}\"");
+        else if (!string.IsNullOrEmpty(intent))
+            _lastVoiceAction = $"Intent ignored: {intent}";
     }
 
     void OnTranscription(string text)
@@ -279,23 +315,93 @@ public class StaffVoiceSummon : MonoBehaviour
 
         _lastHeard = text.Trim();
 
-        if (text.IndexOf(keyword, System.StringComparison.OrdinalIgnoreCase) < 0)
+        if (ContainsAnyKeyword(text, _armKeywordList))
+        {
+            TriggerArmDrawing($"Heard \"{_lastHeard}\"");
             return;
+        }
 
-        TriggerDrawWindow($"Heard \"{_lastHeard}\"");
+        if (ContainsAnyKeyword(text, _enhanceKeywordList))
+            TriggerEnhance($"Heard \"{_lastHeard}\"");
     }
 
-    void TriggerDrawWindow(string reason)
+    static string[] SplitTokens(string csv)
     {
-        if (Time.time - _lastTriggerTime < 0.75f)
+        if (string.IsNullOrWhiteSpace(csv))
+            return System.Array.Empty<string>();
+
+        var parts = csv.Split(',');
+        for (var i = 0; i < parts.Length; i++)
+            parts[i] = parts[i].Trim();
+
+        return parts;
+    }
+
+    static bool ContainsAnyKeyword(string text, string[] keywords)
+    {
+        foreach (var keyword in keywords)
+        {
+            if (string.IsNullOrEmpty(keyword))
+                continue;
+
+            if (text.IndexOf(keyword, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    static bool MatchesAnyIntent(string intent, string[] intents)
+    {
+        if (string.IsNullOrEmpty(intent))
+            return false;
+
+        foreach (var name in intents)
+        {
+            if (string.IsNullOrEmpty(name))
+                continue;
+
+            if (intent.Equals(name, System.StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    void TriggerArmDrawing(string reason)
+    {
+        if (Time.time - _lastArmTime < 0.75f)
             return;
-        _lastTriggerTime = Time.time;
+        _lastArmTime = Time.time;
 
         if (spellDrawer == null)
+        {
+            _lastVoiceAction = "No spell drawer";
             return;
+        }
 
         spellDrawer.ArmDrawing(drawWindowSeconds);
-        _status = $"Armed ({drawWindowSeconds:F0}s)";
+        _status = $"Unveil ({drawWindowSeconds:F0}s)";
+        _lastVoiceAction = $"Unveil OK ({reason})";
         Debug.Log($"StaffVoiceSummon: {reason} — draw window open for {drawWindowSeconds}s", this);
+    }
+
+    void TriggerEnhance(string reason)
+    {
+        if (spellDrawer == null || !spellDrawer.IsDrawingArmed)
+        {
+            _status = "Say Unveil first";
+            _lastVoiceAction = "Eclipse blocked (not drawing)";
+            return;
+        }
+
+        if (Time.time - _lastEnhanceTime < 0.75f)
+            return;
+        _lastEnhanceTime = Time.time;
+
+        spellDrawer.SetEnhanced(true);
+        _status = "Eclipse queued";
+        _lastVoiceAction = $"Eclipse OK ({reason})";
+        Debug.Log($"StaffVoiceSummon: {reason} — eclipse queued for circle end", this);
     }
 }

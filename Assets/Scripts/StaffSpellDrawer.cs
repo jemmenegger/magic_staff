@@ -3,6 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// Records a fading trail from the crystal tip when voice-armed, then recognizes circles.
+/// Completing a circle charges the crystal (material + point light) instead of spawning geometry.
 /// </summary>
 [DefaultExecutionOrder(250)]
 public class StaffSpellDrawer : MonoBehaviour
@@ -33,18 +34,18 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float minCoverageDegrees = 270f;
     [SerializeField] float recognizeCooldown = 1.5f;
 
-    [Header("Spawn")]
-    [SerializeField] GameObject spawnPrefab;
-    [SerializeField] Material spawnMaterial;
-    [SerializeField] float spawnLifetime = 5f;
+    [Header("Crystal summon")]
+    [SerializeField] StaffCrystalSpell crystalSpell;
 
     readonly List<TrailPoint> _points = new();
     TrailRenderer _trail;
     float _lastRecognizeTime = -999f;
     float _armedUntil;
-    string _status = "Say \"summon\"";
+    bool _enhanced;
+    string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
+    public bool IsEnhanced => _enhanced;
 
     public string DiagnosticLines
     {
@@ -55,7 +56,9 @@ public class StaffSpellDrawer : MonoBehaviour
 
             var remaining = requireVoiceArm ? Mathf.Max(0f, _armedUntil - Time.time) : 0f;
             var timer = requireVoiceArm ? $" ({remaining:F1}s)" : "";
-            return $"Spell: {_status}{timer}\nTrail pts: {_points.Count}/{minPoints}";
+            var enhance = _enhanced ? " + eclipse queued" : "";
+            var crystal = crystalSpell != null ? $"\n{crystalSpell.DiagnosticLines}" : "";
+            return $"Spell: {_status}{timer}{enhance}\nTrail pts: {_points.Count}/{minPoints}{crystal}";
         }
     }
 
@@ -64,6 +67,9 @@ public class StaffSpellDrawer : MonoBehaviour
         if (penTip == null)
             penTip = FindPenTip();
 
+        if (crystalSpell == null)
+            crystalSpell = GetComponent<StaffCrystalSpell>();
+
         _trail = CreateTrailRenderer();
         SetTrailEmitting(false);
     }
@@ -71,6 +77,7 @@ public class StaffSpellDrawer : MonoBehaviour
     public void ArmDrawing(float seconds)
     {
         _armedUntil = Time.time + seconds;
+        _enhanced = false;
         _status = "Draw!";
         _points.Clear();
         if (_trail != null)
@@ -78,6 +85,20 @@ public class StaffSpellDrawer : MonoBehaviour
             _trail.Clear();
             SetTrailEmitting(true);
         }
+    }
+
+    public void SetEnhanced(bool enhanced)
+    {
+        if (!IsDrawingArmed)
+            return;
+
+        _enhanced = enhanced;
+        _status = enhanced ? "Eclipse heard — finish circle!" : "Draw circle!";
+
+        if (enhanced && crystalSpell != null)
+            crystalSpell.NotifyEclipseQueued();
+
+        Debug.Log($"StaffSpellDrawer: eclipse queued={enhanced}", this);
     }
 
     Transform FindPenTip()
@@ -145,7 +166,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
         if (requireVoiceArm && !IsDrawingArmed)
         {
-            _status = "Say \"summon\"";
+            _status = "Say \"Unveil\"";
             SetTrailEmitting(false);
             return;
         }
@@ -186,15 +207,27 @@ public class StaffSpellDrawer : MonoBehaviour
         if (!TryDetectCircle(positions, out var center, out var radius, out var normal))
             return;
 
-        SpawnEffect(center, radius, normal);
+        CompleteCircleSummon();
         _points.Clear();
         if (_trail != null)
             _trail.Clear();
         _lastRecognizeTime = Time.time;
-        _status = "Circle cast!";
+        _status = _enhanced ? "Eclipse cast!" : "Circle cast!";
         _armedUntil = 0f;
+        _enhanced = false;
         SetTrailEmitting(false);
         Debug.Log($"StaffSpellDrawer: circle recognized at {center}, radius {radius:F2}m", this);
+    }
+
+    void CompleteCircleSummon()
+    {
+        if (crystalSpell == null)
+        {
+            Debug.LogWarning("StaffSpellDrawer: no StaffCrystalSpell assigned.", this);
+            return;
+        }
+
+        crystalSpell.ActivateSummon(_enhanced);
     }
 
     bool TryDetectCircle(List<Vector3> points, out Vector3 center, out float radius, out Vector3 normal)
@@ -280,36 +313,5 @@ public class StaffSpellDrawer : MonoBehaviour
     static Vector3 ProjectToPlane(Vector3 v, Vector3 normal)
     {
         return v - normal * Vector3.Dot(v, normal);
-    }
-
-    void SpawnEffect(Vector3 center, float radius, Vector3 normal)
-    {
-        GameObject spawned;
-        if (spawnPrefab != null)
-        {
-            spawned = Instantiate(spawnPrefab, center, Quaternion.LookRotation(normal));
-        }
-        else
-        {
-            spawned = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            spawned.name = "SpellCircleSpawn";
-            spawned.transform.SetPositionAndRotation(center, Quaternion.LookRotation(normal));
-            spawned.transform.localScale = Vector3.one * Mathf.Max(radius * 2f, 0.12f);
-
-            var renderer = spawned.GetComponent<Renderer>();
-            if (renderer != null)
-            {
-                if (spawnMaterial != null)
-                    renderer.sharedMaterial = spawnMaterial;
-                else
-                    renderer.material.color = new Color(0.2f, 0.95f, 0.45f, 0.9f);
-            }
-
-            var collider = spawned.GetComponent<Collider>();
-            if (collider != null)
-                Destroy(collider);
-        }
-
-        Destroy(spawned, spawnLifetime);
     }
 }
