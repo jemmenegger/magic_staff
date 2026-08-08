@@ -5,36 +5,86 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-/// Wires a Meta-rigged custom left-hand FBX (b_l_* bones) onto OVRHandPrefab via OVRCustomSkeleton.
+/// Wires Meta-rigged custom hand FBXs (b_l_* / b_r_* bones) onto OVRHandPrefab via OVRCustomSkeleton.
 /// </summary>
 public static class OVRCustomGloveSetupEditor
 {
-    const string MenuPath = "Magic Staff/Setup Left Custom Hand (Selected OVRHandPrefab)";
+    const string MenuPathSelected = "Magic Staff/Setup Custom Hand (Selected OVRHandPrefab)";
+    const string MenuPathBoth = "Magic Staff/Setup Both Custom Hands In Scene";
 
-    static readonly string[] GloveRootNames = { "OVRHand_L", "OculusHand_L" };
-
-    [MenuItem(MenuPath)]
+    [MenuItem(MenuPathSelected)]
     static void SetupSelectedHand()
     {
         var handRoot = Selection.activeGameObject;
         if (handRoot == null)
         {
-            EditorUtility.DisplayDialog("Custom Hand Setup", "Select the left OVRHandPrefab in the Hierarchy.", "OK");
+            EditorUtility.DisplayDialog("Custom Hand Setup", "Select an OVRHandPrefab in the Hierarchy.", "OK");
             return;
         }
 
-        var ovrHand = handRoot.GetComponent<OVRHand>();
-        if (ovrHand == null || ovrHand.GetHand() != OVRPlugin.Hand.HandLeft)
+        var message = SetupHand(handRoot);
+        EditorUtility.DisplayDialog("Custom Hand Setup", message, "OK");
+    }
+
+    [MenuItem(MenuPathSelected, true)]
+    static bool ValidateSetupSelectedHand() => Selection.activeGameObject != null;
+
+    [MenuItem(MenuPathBoth)]
+    static void SetupBothHandsInScene()
+    {
+        var hands = Object.FindObjectsByType<OVRHand>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        if (hands.Length == 0)
         {
-            EditorUtility.DisplayDialog(
-                "Custom Hand Setup",
-                "Select the left OVRHandPrefab (Hand Type = Hand Left).",
-                "OK");
+            EditorUtility.DisplayDialog("Custom Hand Setup", "No OVRHand components found in the open scene.", "OK");
             return;
         }
+
+        Undo.SetCurrentGroupName("Setup Both Custom Hands");
+        var undoGroup = Undo.GetCurrentGroup();
+
+        var summary = "";
+        var configured = 0;
+        foreach (var hand in hands)
+        {
+            var result = SetupHand(hand.gameObject, showDialog: false);
+            if (!result.StartsWith("Skipped"))
+                configured++;
+            summary += result + "\n\n";
+        }
+
+        Undo.CollapseUndoOperations(undoGroup);
+        EditorUtility.DisplayDialog(
+            "Custom Hand Setup",
+            configured > 0
+                ? summary.TrimEnd()
+                : "No hands were configured. Add OVRHand_L / OVRHand_R under each OVRHandPrefab first.",
+            "OK");
+    }
+
+    static string SetupHand(GameObject handRoot, bool showDialog = true)
+    {
+        var ovrHand = handRoot.GetComponent<OVRHand>();
+        if (ovrHand == null)
+            return $"Skipped {handRoot.name}: not an OVRHandPrefab.";
+
+        var pluginHand = ovrHand.GetHand();
+        if (pluginHand != OVRPlugin.Hand.HandLeft && pluginHand != OVRPlugin.Hand.HandRight)
+            return $"Skipped {handRoot.name}: unsupported hand type.";
+
+        var isLeft = pluginHand == OVRPlugin.Hand.HandLeft;
+        var sideLabel = isLeft ? "Left" : "Right";
+        var gloveRootNames = isLeft
+            ? new[] { "OVRHand_L", "OculusHand_L" }
+            : new[] { "OVRHand_R", "OculusHand_R" };
+        var skeletonType = isLeft
+            ? OVRSkeleton.SkeletonType.HandLeft
+            : OVRSkeleton.SkeletonType.HandRight;
+        var bonePrefix = isLeft ? "b_l_*" : "b_r_*";
+        var referenceFbx = isLeft ? "OculusHand_L.fbx" : "OculusHand_R.fbx";
+        var fbxAssetName = isLeft ? "OVRHand_L.fbx" : "OVRHand_R.fbx";
 
         Transform gloveRoot = null;
-        foreach (var name in GloveRootNames)
+        foreach (var name in gloveRootNames)
         {
             gloveRoot = FindChildTransform(handRoot.transform, name);
             if (gloveRoot != null)
@@ -43,22 +93,17 @@ public static class OVRCustomGloveSetupEditor
 
         if (gloveRoot == null)
         {
-            EditorUtility.DisplayDialog(
-                "Custom Hand Setup",
-                "No OVRHand_L child found.\n\n" +
-                "Drag Assets/Test/HandsCustom/OVRHand_L.fbx under the left OVRHandPrefab first.",
-                "OK");
-            return;
+            return $"{sideLabel} hand ({handRoot.name}): no {fbxAssetName} child found.\n" +
+                   $"Drag Assets/Test/HandsCustom/{fbxAssetName} under this OVRHandPrefab.";
         }
 
         var gloveRenderer = gloveRoot.GetComponentInChildren<SkinnedMeshRenderer>(true);
         if (gloveRenderer == null)
-        {
-            EditorUtility.DisplayDialog("Custom Hand Setup", "No SkinnedMeshRenderer found on the custom hand FBX.", "OK");
-            return;
-        }
+            return $"{sideLabel} hand ({handRoot.name}): no SkinnedMeshRenderer on the custom FBX.";
 
-        Undo.SetCurrentGroupName("Setup Left Custom Hand");
+        if (!showDialog)
+            Undo.SetCurrentGroupName($"Setup {sideLabel} Custom Hand");
+
         var undoGroup = Undo.GetCurrentGroup();
 
         Undo.RecordObject(gloveRoot, "Activate custom hand");
@@ -105,7 +150,7 @@ public static class OVRCustomGloveSetupEditor
             customSkeleton = Undo.AddComponent<OVRCustomSkeleton>(handRoot);
         }
 
-        InvokeSetSkeletonType(customSkeleton, OVRSkeleton.SkeletonType.HandLeft);
+        InvokeSetSkeletonType(customSkeleton, skeletonType);
 
         SetPrivateBool(customSkeleton, "_applyBoneTranslations", false);
         SetPrivateBool(customSkeleton, "_updateRootPose", false);
@@ -126,33 +171,29 @@ public static class OVRCustomGloveSetupEditor
         EditorUtility.SetDirty(customSkeleton);
         EditorUtility.SetDirty(gloveRenderer);
         EditorSceneManager.MarkSceneDirty(handRoot.scene);
-        Undo.CollapseUndoOperations(undoGroup);
+
+        if (showDialog)
+            Undo.CollapseUndoOperations(undoGroup);
 
         var mapped = CountMappedBones(customSkeleton);
         var skinnable = CountSkinnableMappedBones(customSkeleton);
         var message =
-            "Left custom hand configured.\n\n" +
-            "Mapped bones: " + mapped + " (skinnable: " + skinnable + ")\n\n";
+            $"{sideLabel} hand configured ({handRoot.name}).\n" +
+            $"Mapped bones: {mapped} (skinnable: {skinnable})";
 
         if (mapped == 0)
         {
             message +=
-                "Auto-map failed. Open OVRCustomSkeleton and check bone names match Meta's b_l_* convention.\n" +
-                "Reference rig: PackageCache/.../Meshes/HandTracking/OculusHand_L.fbx\n\n" +
-                "OVR Manager > Hand Skeleton Version must be \"OVR Hand Skeleton\".";
+                $"\nAuto-map failed. Bone names must match Meta's {bonePrefix} convention.\n" +
+                $"Reference rig: PackageCache/.../Meshes/HandTracking/{referenceFbx}";
         }
         else
         {
-            message +=
-                "OVR Manager > Hand Skeleton Version must be \"OVR Hand Skeleton\".\n" +
-                "Save the scene, rebuild, and test hand tracking on device.";
+            message += "\nSave the scene and test on device.";
         }
 
-        EditorUtility.DisplayDialog("Custom Hand Setup", message, "OK");
+        return message;
     }
-
-    [MenuItem(MenuPath, true)]
-    static bool ValidateSetupSelectedHand() => Selection.activeGameObject != null;
 
     static Transform FindChildTransform(Transform parent, string exactName)
     {
@@ -214,7 +255,7 @@ public static class OVRCustomGloveSetupEditor
 
     static void SetPrivateBool(Object target, string fieldName, bool value)
     {
-        var field = target.GetType().GetField(fieldName, BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
         if (field != null)
             field.SetValue(target, value);
     }

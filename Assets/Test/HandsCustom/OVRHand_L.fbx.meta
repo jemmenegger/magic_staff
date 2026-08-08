@@ -10,6 +10,16 @@ ModelImporter:
       name: Material.001
     second: {fileID: 2100000, guid: 32110986c6e01b646b08580c8cc7b6b9, type: 2}
   - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: gemstone
+    second: {fileID: 2100000, guid: bc1205f77d6a2da49bbc8de615b60bd2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: leatherglove
+    second: {fileID: 2100000, guid: 0e3da6942240d834b8561511a3cf992c, type: 2}
+  - first:
       type: UnityEngine:Texture2D
       assembly: UnityEngine.CoreModule
       name: base_color
