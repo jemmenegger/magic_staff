@@ -3,15 +3,18 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Reference + live debug panel for controller and Wit.ai voice inputs.
+/// Creates a world-space HUD if the scene no longer has the Meta sample canvas.
 /// </summary>
 public class StaffInputDebug : MonoBehaviour
 {
     [SerializeField] Text guideText;
+    [SerializeField] Text staffDiagnosticsText;
     [SerializeField] bool createGuideTextIfMissing = true;
 
     StaffVoiceSummon _voice;
     StaffSpellDrawer _spell;
     StaffPokeBeam _poke;
+    StaffPoseDriver _poseDriver;
     string _lastButtonFlash = "";
     float _buttonFlashUntil;
 
@@ -32,12 +35,19 @@ public class StaffInputDebug : MonoBehaviour
         _voice = GetComponent<StaffVoiceSummon>();
         _spell = GetComponent<StaffSpellDrawer>();
         _poke = GetComponent<StaffPokeBeam>();
+        _poseDriver = GetComponent<StaffPoseDriver>();
 
         if (guideText == null)
             guideText = GameObject.Find("InputGuideDisplay")?.GetComponent<Text>();
 
-        if (guideText == null && createGuideTextIfMissing)
-            guideText = CreateGuideTextPanel();
+        if (staffDiagnosticsText == null)
+            staffDiagnosticsText = GameObject.Find("ActiveControllerDisplay")?.GetComponent<Text>();
+
+        if (createGuideTextIfMissing && (guideText == null || staffDiagnosticsText == null))
+            EnsureDebugPanels();
+
+        if (_poseDriver != null && staffDiagnosticsText != null)
+            _poseDriver.BindDiagnosticsText(staffDiagnosticsText);
     }
 
     void LateUpdate()
@@ -98,31 +108,104 @@ public class StaffInputDebug : MonoBehaviour
             $"Last button: {buttonLine}";
     }
 
-    static Text CreateGuideTextPanel()
+    void EnsureDebugPanels()
     {
-        var anchor = GameObject.Find("ActiveControllerDisplay");
-        if (anchor == null)
-            return null;
+        var panelRoot = FindOrCreateDebugCanvas();
+        if (panelRoot == null)
+            return;
 
-        var parent = anchor.transform.parent;
-        if (parent == null)
-            return null;
+        if (staffDiagnosticsText == null)
+        {
+            staffDiagnosticsText = CreateTextPanel(
+                panelRoot,
+                "ActiveControllerDisplay",
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -20f),
+                new Vector2(680f, 260f),
+                24,
+                TextAnchor.UpperLeft);
+        }
 
-        var go = new GameObject("InputGuideDisplay");
+        if (guideText == null)
+        {
+            guideText = CreateTextPanel(
+                panelRoot,
+                "InputGuideDisplay",
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -300f),
+                new Vector2(680f, 420f),
+                22,
+                TextAnchor.UpperLeft);
+            guideText.supportRichText = true;
+        }
+    }
+
+    static Transform FindOrCreateDebugCanvas()
+    {
+        var existing = GameObject.Find("StaffDebugCanvas");
+        if (existing != null)
+            return existing.transform;
+
+        var anchor = GameObject.Find("ActiveControllerDisplay")?.transform.parent;
+        if (anchor != null)
+            return anchor;
+
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>();
+        var parent = rig != null ? rig.centerEyeAnchor : null;
+
+        var canvasGo = new GameObject("StaffDebugCanvas");
+        if (parent != null)
+        {
+            canvasGo.transform.SetParent(parent, false);
+            canvasGo.transform.localPosition = new Vector3(0.42f, -0.12f, 0.65f);
+            canvasGo.transform.localRotation = Quaternion.identity;
+            canvasGo.transform.localScale = Vector3.one * 0.001f;
+        }
+
+        var canvas = canvasGo.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+
+        var scaler = canvasGo.AddComponent<CanvasScaler>();
+        scaler.dynamicPixelsPerUnit = 10f;
+
+        canvasGo.AddComponent<GraphicRaycaster>();
+
+        var rect = canvasGo.GetComponent<RectTransform>();
+        rect.sizeDelta = new Vector2(1400f, 900f);
+
+        return canvasGo.transform;
+    }
+
+    static Text CreateTextPanel(
+        Transform parent,
+        string name,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        Vector2 pivot,
+        Vector2 anchoredPosition,
+        Vector2 sizeDelta,
+        int fontSize,
+        TextAnchor alignment)
+    {
+        var go = new GameObject(name);
         go.transform.SetParent(parent, false);
 
         var rect = go.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0.5f, 0f);
-        rect.anchorMax = new Vector2(0.5f, 0f);
-        rect.pivot = new Vector2(0.5f, 0f);
-        rect.anchoredPosition = new Vector2(150f, -220f);
-        rect.sizeDelta = new Vector2(620f, 420f);
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.pivot = pivot;
+        rect.anchoredPosition = anchoredPosition;
+        rect.sizeDelta = sizeDelta;
 
         var text = go.AddComponent<Text>();
         text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.fontSize = 22;
+        text.fontSize = fontSize;
         text.color = Color.white;
-        text.alignment = TextAnchor.UpperLeft;
+        text.alignment = alignment;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
         text.verticalOverflow = VerticalWrapMode.Overflow;
         text.supportRichText = true;

@@ -91,7 +91,7 @@ public class StaffPoseDriver : MonoBehaviour
 
     void BindHands()
     {
-        foreach (var ovrHand in FindObjectsByType<OVRHand>(FindObjectsSortMode.None))
+        foreach (var ovrHand in FindObjectsByType<OVRHand>())
         {
             ovrHand.m_showState = OVRInput.InputDeviceShowState.Always;
             var root = ovrHand.transform;
@@ -116,6 +116,11 @@ public class StaffPoseDriver : MonoBehaviour
         UpdateOpticalHands();
         UpdateStaff();
         WriteDiagnostics();
+    }
+
+    public void BindDiagnosticsText(Text text)
+    {
+        diagnosticsText = text;
     }
 
     void UpdateOpticalHands()
@@ -461,6 +466,7 @@ public class StaffPoseDriver : MonoBehaviour
         };
 
         diagnosticsText.text =
+            $"Active input: {OVRInput.GetActiveController()}\n" +
             $"Staff: {_staffSource}\n" +
             $"RTouch camera: {ControllerSeenByCameras()}  Driver: {driverLabel}\n" +
             $"Anchors L:{_leftAnchorValid} R:{_rightAnchorValid}\n" +
