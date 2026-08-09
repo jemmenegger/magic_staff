@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -19,10 +20,14 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float minPointSpacing = 0.006f;
 
     [Header("Trail")]
-    [SerializeField] float trailLifetime = 3f;
-    [SerializeField] float trailWidth = 0.025f;
+    [SerializeField] float trailLifetime = 2.8f;
+    [SerializeField] float trailRibbonLifetime = 1.6f;
+    [SerializeField] float sparkleSizeMin = 0.004f;
+    [SerializeField] float sparkleSizeMax = 0.014f;
+    [SerializeField] float sparkleEmissionRate = 28f;
     [SerializeField] Material trailMaterial;
-    [SerializeField] Color trailColor = new(0.3f, 0.9f, 1f, 1f);
+    [SerializeField] Color trailColor = new(0.7f, 0.95f, 1f, 1f);
+    [SerializeField] Color trailAccentColor = new(0.85f, 0.45f, 1f, 1f);
     [SerializeField] bool requireVoiceArm = true;
 
     [Header("Circle detection")]
@@ -37,11 +42,26 @@ public class StaffSpellDrawer : MonoBehaviour
     [Header("Crystal summon")]
     [SerializeField] StaffCrystalSpell crystalSpell;
 
+    [Header("Audio")]
+    [SerializeField] AudioClip drawingLoopClip;
+    [SerializeField] AudioClip successClip;
+    [SerializeField] float drawingVolume = 0.3f;
+    [SerializeField] float successVolume = 0.3f;
+    [SerializeField] float drawingFadeSeconds = 0.35f;
+
     readonly List<TrailPoint> _points = new();
-    TrailRenderer _trail;
+    ParticleSystem _sparkleParticles;
+    ParticleSystem _glitterParticles;
+    ParticleSystem.EmissionModule _sparkleEmission;
+    ParticleSystem.EmissionModule _glitterEmission;
+    Material _sparkleMaterial;
+    Material _glitterMaterial;
+    AudioSource _drawingAudio;
+    Coroutine _drawingFadeRoutine;
     float _lastRecognizeTime = -999f;
     float _armedUntil;
     bool _enhanced;
+    bool _drawingLoopActive;
     string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
@@ -70,7 +90,7 @@ public class StaffSpellDrawer : MonoBehaviour
         if (crystalSpell == null)
             crystalSpell = GetComponent<StaffCrystalSpell>();
 
-        _trail = CreateTrailRenderer();
+        CreateSparkleTrailSystems();
         SetTrailEmitting(false);
     }
 
@@ -80,11 +100,11 @@ public class StaffSpellDrawer : MonoBehaviour
         _enhanced = false;
         _status = "Draw!";
         _points.Clear();
-        if (_trail != null)
-        {
-            _trail.Clear();
-            SetTrailEmitting(true);
-        }
+        SyncTrailLifetimeSettings();
+        ClearTrailVisual();
+        SetTrailEmitting(true);
+
+        StartDrawingLoop();
     }
 
     public void SetEnhanced(bool enhanced)
@@ -98,6 +118,7 @@ public class StaffSpellDrawer : MonoBehaviour
         if (enhanced && crystalSpell != null)
             crystalSpell.NotifyEclipseQueued();
 
+        UpdateTrailColors();
         Debug.Log($"StaffSpellDrawer: eclipse queued={enhanced}", this);
     }
 
@@ -112,41 +133,241 @@ public class StaffSpellDrawer : MonoBehaviour
         return transform;
     }
 
-    TrailRenderer CreateTrailRenderer()
+    void CreateSparkleTrailSystems()
     {
         if (penTip == null)
-            return null;
+            return;
 
-        var go = new GameObject("SpellTrail");
-        go.transform.SetParent(penTip, false);
+        _sparkleMaterial = trailMaterial != null ? new Material(trailMaterial) : CreateFallbackTrailMaterial();
+        _glitterMaterial = trailMaterial != null ? new Material(trailMaterial) : CreateFallbackTrailMaterial();
+        ApplySparkleMaterial(_sparkleMaterial, new Color(1.8f, 2.6f, 3.5f, 1f));
+        ApplySparkleMaterial(_glitterMaterial, new Color(2.4f, 1.8f, 3.2f, 0.85f));
+
+        var root = new GameObject("SpellSparkleTrail");
+        root.transform.SetParent(penTip, false);
+        root.transform.localPosition = Vector3.zero;
+
+        _sparkleParticles = BuildSparkleSystem(
+            root.transform,
+            "SparkleRibbon",
+            _sparkleMaterial,
+            sparkleEmissionRate,
+            sparkleSizeMin,
+            sparkleSizeMax,
+            trailLifetime,
+            trailRibbonLifetime,
+            true);
+
+        _glitterParticles = BuildSparkleSystem(
+            root.transform,
+            "SparkleGlitter",
+            _glitterMaterial,
+            sparkleEmissionRate * 0.45f,
+            sparkleSizeMin * 0.6f,
+            sparkleSizeMax * 1.35f,
+            trailLifetime * 0.85f,
+            trailRibbonLifetime * 0.75f,
+            false);
+
+        _sparkleEmission = _sparkleParticles.emission;
+        _glitterEmission = _glitterParticles.emission;
+        ApplyTrailColors();
+    }
+
+    ParticleSystem BuildSparkleSystem(
+        Transform parent,
+        string name,
+        Material material,
+        float emissionRate,
+        float sizeMin,
+        float sizeMax,
+        float particleLifetime,
+        float ribbonLifetime,
+        bool enableTrails)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
         go.transform.localPosition = Vector3.zero;
 
-        var trail = go.AddComponent<TrailRenderer>();
-        trail.time = trailLifetime;
-        trail.minVertexDistance = minPointSpacing;
-        trail.autodestruct = false;
-        trail.numCapVertices = 4;
-        trail.numCornerVertices = 4;
-        trail.widthMultiplier = trailWidth;
-        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        trail.receiveShadows = false;
-        trail.generateLightingData = false;
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
-        var mat = trailMaterial != null
-            ? new Material(trailMaterial)
-            : CreateFallbackTrailMaterial();
-        mat.color = trailColor;
-        trail.material = mat;
-        trail.startColor = trailColor;
-        trail.endColor = new Color(trailColor.r, trailColor.g, trailColor.b, 0.05f);
-        trail.Clear();
-        return trail;
+        var main = ps.main;
+        main.duration = 5f;
+        main.loop = true;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.startLifetime = particleLifetime;
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(sizeMin, sizeMax);
+        main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+        main.gravityModifier = 0f;
+        main.maxParticles = enableTrails ? 800 : 400;
+        main.playOnAwake = false;
+        main.scalingMode = ParticleSystemScalingMode.Local;
+
+        var emission = ps.emission;
+        emission.rateOverTime = emissionRate;
+
+        var shape = ps.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = 0.003f;
+
+        var colorOverLifetime = ps.colorOverLifetime;
+        colorOverLifetime.enabled = true;
+        colorOverLifetime.color = CreateTrailColorGradient(_enhanced);
+
+        var sizeOverLifetime = ps.sizeOverLifetime;
+        sizeOverLifetime.enabled = true;
+        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+            new Keyframe(0f, 0.2f),
+            new Keyframe(0.08f, 1f),
+            new Keyframe(0.65f, 0.75f),
+            new Keyframe(1f, 0f)));
+
+        var rotationOverLifetime = ps.rotationOverLifetime;
+        rotationOverLifetime.enabled = true;
+        rotationOverLifetime.z = new ParticleSystem.MinMaxCurve(-180f, 180f);
+
+        if (enableTrails)
+        {
+            var trails = ps.trails;
+            trails.enabled = true;
+            trails.mode = ParticleSystemTrailMode.PerParticle;
+            trails.ratio = 1f;
+            trails.lifetime = new ParticleSystem.MinMaxCurve(ribbonLifetime);
+            trails.minVertexDistance = 0.006f;
+            trails.worldSpace = true;
+            trails.dieWithParticles = true;
+            trails.inheritParticleColor = true;
+            trails.widthOverTrail = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 1f),
+                new Keyframe(0.35f, 0.65f),
+                new Keyframe(1f, 0f)));
+        }
+
+        var renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.material = material;
+        if (enableTrails)
+            renderer.trailMaterial = material;
+
+        return ps;
+    }
+
+    static void ApplySparkleMaterial(Material material, Color hdr)
+    {
+        if (material == null)
+            return;
+
+        if (material.HasProperty("_Surface"))
+            material.SetFloat("_Surface", 1f);
+        if (material.HasProperty("_Blend"))
+            material.SetFloat("_Blend", 1f);
+        if (material.HasProperty("_BaseColor"))
+            material.SetColor("_BaseColor", hdr);
+    }
+
+    ParticleSystem.MinMaxGradient CreateTrailColorGradient(bool enhanced)
+    {
+        var primary = enhanced
+            ? Color.Lerp(trailColor, new Color(1f, 0.72f, 0.28f, 1f), 0.55f)
+            : trailColor;
+        var accent = enhanced
+            ? new Color(1f, 0.45f, 0.15f, 1f)
+            : trailAccentColor;
+
+        var gradient = new Gradient();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(primary * 2.2f, 0f),
+                new GradientColorKey(Color.Lerp(primary, accent, 0.55f) * 1.8f, 0.45f),
+                new GradientColorKey(accent * 1.4f, 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(0f, 0f),
+                new GradientAlphaKey(1f, 0.08f),
+                new GradientAlphaKey(0.85f, 0.55f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return new ParticleSystem.MinMaxGradient(gradient);
+    }
+
+    void ApplyTrailColors()
+    {
+        if (_sparkleParticles != null)
+        {
+            var colorOverLifetime = _sparkleParticles.colorOverLifetime;
+            colorOverLifetime.color = CreateTrailColorGradient(_enhanced);
+        }
+
+        if (_glitterParticles != null)
+        {
+            var colorOverLifetime = _glitterParticles.colorOverLifetime;
+            colorOverLifetime.color = CreateTrailColorGradient(_enhanced);
+        }
+    }
+
+    void UpdateTrailColors()
+    {
+        ApplyTrailColors();
+    }
+
+    void SyncTrailLifetimeSettings()
+    {
+        if (_sparkleParticles == null)
+            return;
+
+        var sparkleMain = _sparkleParticles.main;
+        sparkleMain.startLifetime = trailLifetime;
+
+        var sparkleTrails = _sparkleParticles.trails;
+        sparkleTrails.lifetime = new ParticleSystem.MinMaxCurve(trailRibbonLifetime);
+
+        if (_glitterParticles != null)
+        {
+            var glitterMain = _glitterParticles.main;
+            glitterMain.startLifetime = trailLifetime * 0.85f;
+
+            var glitterTrails = _glitterParticles.trails;
+            if (glitterTrails.enabled)
+                glitterTrails.lifetime = new ParticleSystem.MinMaxCurve(trailRibbonLifetime * 0.75f);
+        }
+
+        _sparkleEmission.rateOverTime = sparkleEmissionRate;
+        _glitterEmission.rateOverTime = sparkleEmissionRate * 0.45f;
     }
 
     void SetTrailEmitting(bool emitting)
     {
-        if (_trail != null)
-            _trail.emitting = emitting;
+        if (_sparkleParticles == null)
+            return;
+
+        _sparkleEmission.enabled = emitting;
+        _glitterEmission.enabled = emitting;
+
+        if (emitting)
+        {
+            if (!_sparkleParticles.isPlaying)
+                _sparkleParticles.Play();
+            if (_glitterParticles != null && !_glitterParticles.isPlaying)
+                _glitterParticles.Play();
+        }
+        else
+        {
+            _sparkleParticles.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+            _glitterParticles?.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
+    void ClearTrailVisual()
+    {
+        _sparkleParticles?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        _glitterParticles?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
 
     static Material CreateFallbackTrailMaterial()
@@ -154,8 +375,12 @@ public class StaffSpellDrawer : MonoBehaviour
         var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
             ?? Shader.Find("Sprites/Default");
         var mat = new Material(shader);
+        if (mat.HasProperty("_Surface"))
+            mat.SetFloat("_Surface", 1f);
+        if (mat.HasProperty("_Blend"))
+            mat.SetFloat("_Blend", 1f);
         if (mat.HasProperty("_BaseColor"))
-            mat.SetColor("_BaseColor", Color.white);
+            mat.SetColor("_BaseColor", new Color(1.6f, 2.4f, 3.2f, 1f));
         return mat;
     }
 
@@ -166,6 +391,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
         if (requireVoiceArm && !IsDrawingArmed)
         {
+            StopDrawingLoop();
             _status = "Say \"Unveil\"";
             SetTrailEmitting(false);
             return;
@@ -207,10 +433,11 @@ public class StaffSpellDrawer : MonoBehaviour
         if (!TryDetectCircle(positions, out var center, out var radius, out var normal))
             return;
 
+        PlaySuccessSound();
+        StopDrawingLoop();
         CompleteCircleSummon();
         _points.Clear();
-        if (_trail != null)
-            _trail.Clear();
+        SetTrailEmitting(false);
         _lastRecognizeTime = Time.time;
         _status = _enhanced ? "Eclipse cast!" : "Circle cast!";
         _armedUntil = 0f;
@@ -313,5 +540,91 @@ public class StaffSpellDrawer : MonoBehaviour
     static Vector3 ProjectToPlane(Vector3 v, Vector3 normal)
     {
         return v - normal * Vector3.Dot(v, normal);
+    }
+
+    void EnsureDrawingAudio()
+    {
+        if (_drawingAudio != null)
+            return;
+
+        _drawingAudio = gameObject.AddComponent<AudioSource>();
+        _drawingAudio.playOnAwake = false;
+        _drawingAudio.loop = true;
+        _drawingAudio.spatialBlend = 0.65f;
+        _drawingAudio.minDistance = 0.08f;
+        _drawingAudio.maxDistance = 12f;
+        _drawingAudio.rolloffMode = AudioRolloffMode.Linear;
+        _drawingAudio.dopplerLevel = 0f;
+    }
+
+    void StartDrawingLoop()
+    {
+        if (drawingLoopClip == null)
+            return;
+
+        EnsureDrawingAudio();
+        if (_drawingFadeRoutine != null)
+        {
+            StopCoroutine(_drawingFadeRoutine);
+            _drawingFadeRoutine = null;
+        }
+
+        if (!_drawingAudio.isPlaying || _drawingAudio.clip != drawingLoopClip)
+        {
+            _drawingAudio.clip = drawingLoopClip;
+            _drawingAudio.volume = 0f;
+            _drawingAudio.Play();
+        }
+
+        _drawingLoopActive = true;
+        _drawingFadeRoutine = StartCoroutine(FadeDrawingLoop(drawingVolume));
+    }
+
+    void StopDrawingLoop()
+    {
+        if (!_drawingLoopActive || _drawingAudio == null)
+            return;
+
+        if (_drawingFadeRoutine != null)
+        {
+            StopCoroutine(_drawingFadeRoutine);
+            _drawingFadeRoutine = null;
+        }
+
+        _drawingLoopActive = false;
+        _drawingFadeRoutine = StartCoroutine(FadeDrawingLoop(0f, stopSource: true));
+    }
+
+    void PlaySuccessSound()
+    {
+        if (successClip == null)
+            return;
+
+        EnsureDrawingAudio();
+        _drawingAudio.PlayOneShot(successClip, successVolume);
+    }
+
+    IEnumerator FadeDrawingLoop(float targetVolume, bool stopSource = false)
+    {
+        var startVolume = _drawingAudio != null ? _drawingAudio.volume : 0f;
+        var duration = Mathf.Max(drawingFadeSeconds, 0.01f);
+        var elapsed = 0f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            if (_drawingAudio != null)
+                _drawingAudio.volume = Mathf.Lerp(startVolume, targetVolume, elapsed / duration);
+            yield return null;
+        }
+
+        if (_drawingAudio != null)
+        {
+            _drawingAudio.volume = targetVolume;
+            if (stopSource && targetVolume <= 0f)
+                _drawingAudio.Stop();
+        }
+
+        _drawingFadeRoutine = null;
     }
 }

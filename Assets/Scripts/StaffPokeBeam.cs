@@ -14,6 +14,7 @@ public class StaffPokeBeam : MonoBehaviour
     [SerializeField] Transform penTip;
     [SerializeField] Transform shaftBase;
     [SerializeField] Material beamMaterial;
+    [SerializeField] StaffLightningPostFX lightningPostFx;
 
     [Header("Poke detection")]
     [SerializeField] float forwardSpeedThreshold = 1.1f;
@@ -23,13 +24,39 @@ public class StaffPokeBeam : MonoBehaviour
     [SerializeField] float minAxialDominance = 1.4f;
     [SerializeField] float pokeCooldown = 0.55f;
 
-    [Header("Beam")]
-    [SerializeField] float minBeamLength = 0.35f;
-    [SerializeField] float maxBeamLength = 2.5f;
-    [SerializeField] float beamSpeedScale = 0.45f;
-    [SerializeField] float beamWidth = 0.04f;
-    [SerializeField] float beamDuration = 0.18f;
-    [SerializeField] Color beamColor = new(0.55f, 0.85f, 1f, 0.95f);
+    [Header("Lightning")]
+    [SerializeField] float maxBeamLength = 40f;
+    [SerializeField] float rayStartOffset = 0.15f;
+    [SerializeField] float boltTravelSpeed = 110f;
+    [SerializeField] float hitSkinOffset = 0.03f;
+    [SerializeField] float coreWidth = 0.009f;
+    [SerializeField] float haloWidth = 0.018f;
+    [SerializeField] float connectFadeDuration = 0.08f;
+    [SerializeField] int jagSegments = 12;
+    [SerializeField] float jagAmount = 0.04f;
+    [SerializeField] float wobbleSpeed = 42f;
+    [SerializeField] int maxConcurrentBolts = 2;
+    [SerializeField] LayerMask hitMask = ~0;
+    [SerializeField] Color coreColor = new(0.92f, 0.97f, 1f, 1f);
+    [SerializeField] Color haloColor = new(0.45f, 0.78f, 1f, 0.22f);
+
+    [Header("Hit audio")]
+    [SerializeField] AudioClip[] hitClips;
+    [SerializeField] float minHitVolume = 0.35f;
+    [SerializeField] float maxHitVolume = 1f;
+    [SerializeField] float hitAudibleRange = 20f;
+    [SerializeField] float hitMinDistance = 1f;
+
+    [Header("Fire audio")]
+    [SerializeField] AudioClip[] fireClips;
+    [SerializeField] float fireVolume = 0.55f;
+
+    struct BoltHitInfo
+    {
+        public float length;
+        public Vector3 hitPoint;
+        public bool didHit;
+    }
 
     PokePhase _phase;
     float _forwardPhaseStart;
@@ -39,6 +66,12 @@ public class StaffPokeBeam : MonoBehaviour
     float _lastPokeTime = -999f;
     float _lastAxialSpeed;
     string _status = "Ready";
+    AudioSource _fireAudio;
+    Material _coreBoltMat;
+    Material _haloBoltMat;
+    Material _tipFlashMat;
+    ParticleSystem _tipFlashPs;
+    int _activeBoltCount;
 
     public string DiagnosticLines => $"Poke: {_status}  axial:{_lastAxialSpeed:F1} m/s";
 
@@ -55,6 +88,12 @@ public class StaffPokeBeam : MonoBehaviour
                 }
             }
         }
+
+        if (lightningPostFx == null)
+            lightningPostFx = StaffLightningPostFX.Instance;
+
+        EnsureBoltMaterials();
+        EnsureTipFlash();
     }
 
     void LateUpdate()
@@ -158,52 +197,432 @@ public class StaffPokeBeam : MonoBehaviour
 
     void FireBeam(Vector3 forward, float peakForwardSpeed)
     {
-        var speedExcess = Mathf.Max(0f, peakForwardSpeed - forwardSpeedThreshold);
-        var length = Mathf.Clamp(minBeamLength + speedExcess * beamSpeedScale, minBeamLength, maxBeamLength);
-        StartCoroutine(BeamRoutine(penTip.position, forward, length));
-        Debug.Log($"StaffPokeBeam: poke beam length {length:F2}m (peak {peakForwardSpeed:F1} m/s)", this);
+        if (_activeBoltCount >= maxConcurrentBolts)
+            return;
+
+        forward.Normalize();
+        var rayOrigin = penTip.position + forward * rayStartOffset;
+        var boltHit = GetBoltHit(rayOrigin, forward, maxBeamLength - rayStartOffset);
+        PlayFireSound();
+        lightningPostFx ??= StaffLightningPostFX.Instance;
+        lightningPostFx?.PulseLightning();
+        StartCoroutine(LightningBoltRoutine(rayOrigin, forward, boltHit));
+#if UNITY_EDITOR
+        Debug.Log(
+            $"StaffPokeBeam: lightning {boltHit.length:F2}m{(boltHit.didHit ? " (hit)" : "")} (peak {peakForwardSpeed:F1} m/s)",
+            this);
+#endif
     }
 
-    IEnumerator BeamRoutine(Vector3 origin, Vector3 direction, float length)
+    BoltHitInfo GetBoltHit(Vector3 origin, Vector3 direction, float maxLength)
     {
-        var go = new GameObject("PokeBeam");
+        direction.Normalize();
+        var rayOrigin = origin;
+        var traveled = 0f;
+        const float skipEpsilon = 0.03f;
+
+        while (traveled < maxLength)
+        {
+            var remaining = maxLength - traveled;
+            if (!Physics.Raycast(rayOrigin, direction, out var hit, remaining, hitMask, QueryTriggerInteraction.Ignore))
+                break;
+
+            if (!IsIgnoredCollider(hit.collider.transform))
+            {
+                var length = Mathf.Clamp(traveled + hit.distance - hitSkinOffset, 0.05f, maxLength);
+                return new BoltHitInfo
+                {
+                    length = length,
+                    hitPoint = origin + direction * length,
+                    didHit = true
+                };
+            }
+
+            var step = hit.distance + skipEpsilon;
+            if (step <= 1e-4f)
+                break;
+
+            traveled += step;
+            rayOrigin += direction * step;
+        }
+
+        return new BoltHitInfo
+        {
+            length = maxLength,
+            hitPoint = origin + direction * maxLength,
+            didHit = false
+        };
+    }
+
+    bool IsIgnoredCollider(Transform target)
+    {
+        if (target == null)
+            return false;
+
+        if (target == transform || target.IsChildOf(transform))
+            return true;
+
+        if (target.GetComponentInParent<OVRHand>() != null)
+            return true;
+
+        if (target.GetComponentInParent<OVRSkeleton>() != null)
+            return true;
+
+        return false;
+    }
+
+    IEnumerator LightningBoltRoutine(Vector3 origin, Vector3 direction, BoltHitInfo boltHit)
+    {
+        _activeBoltCount++;
+        try
+        {
+            yield return LightningBoltRoutineInternal(origin, direction, boltHit);
+        }
+        finally
+        {
+            _activeBoltCount--;
+        }
+    }
+
+    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, BoltHitInfo boltHit)
+    {
+        var length = boltHit.length;
+        direction.Normalize();
+        var right = Vector3.Cross(direction, Vector3.up);
+        if (right.sqrMagnitude < 1e-4f)
+            right = Vector3.Cross(direction, Vector3.right);
+        right.Normalize();
+        var up = Vector3.Cross(right, direction).normalized;
+
+        var segmentCount = Mathf.Clamp(Mathf.RoundToInt(length * 0.45f), jagSegments, 28);
+
+        var go = new GameObject("PokeLightning");
         go.transform.SetParent(null);
 
-        var line = go.AddComponent<LineRenderer>();
-        line.useWorldSpace = true;
-        line.positionCount = 2;
-        line.SetPosition(0, origin);
-        line.SetPosition(1, origin + direction * length);
-        line.widthMultiplier = beamWidth;
-        line.numCapVertices = 4;
-        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        line.receiveShadows = false;
-        line.material = beamMaterial != null
-            ? new Material(beamMaterial)
-            : CreateFallbackBeamMaterial();
-        line.startColor = beamColor;
-        line.endColor = new Color(beamColor.r, beamColor.g, beamColor.b, 0.15f);
+        var core = CreateBoltLine(go.transform, "Core", coreWidth, coreColor, 1);
+        var halo = CreateBoltLine(go.transform, "Halo", haloWidth, haloColor, 0);
 
-        var elapsed = 0f;
-        var startWidth = beamWidth;
-        while (elapsed < beamDuration)
+        EnsureBoltMaterials();
+        core.sharedMaterial = _coreBoltMat;
+        halo.sharedMaterial = _haloBoltMat;
+
+        SpawnTipFlash(origin - direction * rayStartOffset, direction);
+
+        var headDistance = 0f;
+        var travelDone = false;
+        var hitSoundPlayed = false;
+        var fadeElapsed = 0f;
+        var wobblePhase = Random.Range(0f, 100f);
+
+        while (true)
         {
-            elapsed += Time.deltaTime;
-            var t = elapsed / beamDuration;
-            line.widthMultiplier = Mathf.Lerp(startWidth, 0f, t);
-            var fade = 1f - t;
-            line.startColor = new Color(beamColor.r, beamColor.g, beamColor.b, beamColor.a * fade);
-            line.endColor = new Color(beamColor.r, beamColor.g, beamColor.b, 0.05f * fade);
+            wobblePhase += Time.deltaTime * wobbleSpeed;
+            var path = BuildJaggedPath(origin, direction, right, up, length, segmentCount, jagAmount, wobblePhase);
+
+            if (!travelDone)
+            {
+                headDistance += boltTravelSpeed * Time.deltaTime;
+                if (headDistance >= length)
+                {
+                    headDistance = length;
+                    travelDone = true;
+                    if (boltHit.didHit && !hitSoundPlayed)
+                    {
+                        PlayHitSound(boltHit.hitPoint, length);
+                        hitSoundPlayed = true;
+                    }
+                }
+
+                UpdateBoltLine(core, path, headDistance, coreWidth, coreColor, 1f);
+                UpdateBoltLine(halo, path, headDistance, haloWidth, haloColor, 1f);
+                yield return null;
+                continue;
+            }
+
+            fadeElapsed += Time.deltaTime;
+            if (fadeElapsed >= connectFadeDuration)
+                break;
+
+            var intensity = 1f - fadeElapsed / connectFadeDuration;
+            UpdateBoltLine(core, path, length, coreWidth * intensity, coreColor, intensity);
+            UpdateBoltLine(halo, path, length, haloWidth * intensity, haloColor, intensity);
             yield return null;
         }
 
         Destroy(go);
     }
 
+    void EnsureBoltMaterials()
+    {
+        if (_coreBoltMat == null)
+        {
+            _coreBoltMat = beamMaterial != null ? new Material(beamMaterial) : CreateFallbackBeamMaterial();
+            ApplyBloomFriendlyMaterial(_coreBoltMat, new Color(2f, 3.2f, 4.5f, 1f));
+        }
+
+        if (_haloBoltMat == null)
+        {
+            _haloBoltMat = beamMaterial != null ? new Material(beamMaterial) : CreateFallbackBeamMaterial();
+            ApplyBloomFriendlyMaterial(_haloBoltMat, new Color(0.7f, 1.2f, 2f, 0.35f));
+        }
+
+        if (_tipFlashMat == null)
+        {
+            _tipFlashMat = beamMaterial != null ? new Material(beamMaterial) : CreateFallbackBeamMaterial();
+            ApplyBloomFriendlyMaterial(_tipFlashMat, new Color(2f, 3f, 5f, 1f));
+        }
+    }
+
+    void EnsureTipFlash()
+    {
+        if (_tipFlashPs != null || penTip == null)
+            return;
+
+        EnsureBoltMaterials();
+
+        var go = new GameObject("LightningTipFlash");
+        go.transform.SetParent(penTip, false);
+
+        _tipFlashPs = go.AddComponent<ParticleSystem>();
+        _tipFlashPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        var main = _tipFlashPs.main;
+        main.duration = 0.12f;
+        main.loop = false;
+        main.startLifetime = 0.06f;
+        main.startSpeed = 1.2f;
+        main.startSize = 0.012f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 12;
+        main.playOnAwake = false;
+
+        var emission = _tipFlashPs.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 5) });
+
+        var shape = _tipFlashPs.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 18f;
+        shape.radius = 0.004f;
+
+        var colorOverLifetime = _tipFlashPs.colorOverLifetime;
+        colorOverLifetime.enabled = true;
+        var gradient = new Gradient();
+        gradient.SetKeys(
+            new[] { new GradientColorKey(new Color(0.8f, 0.95f, 1f), 0f), new GradientColorKey(new Color(0.3f, 0.65f, 1f), 1f) },
+            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+        colorOverLifetime.color = gradient;
+
+        var renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.material = _tipFlashMat;
+    }
+
+    void PlayHitSound(Vector3 position, float boltLength)
+    {
+        if (hitClips == null || hitClips.Length == 0)
+            return;
+
+        AudioClip clip = null;
+        for (var attempt = 0; attempt < hitClips.Length; attempt++)
+        {
+            var candidate = hitClips[Random.Range(0, hitClips.Length)];
+            if (candidate != null)
+            {
+                clip = candidate;
+                break;
+            }
+        }
+
+        if (clip == null)
+            return;
+
+        var lengthT = Mathf.InverseLerp(0.05f, maxBeamLength, boltLength);
+        var volume = Mathf.Lerp(minHitVolume, maxHitVolume, lengthT);
+
+        var go = new GameObject("LightningHitSfx");
+        go.transform.position = position;
+
+        var source = go.AddComponent<AudioSource>();
+        source.clip = clip;
+        source.volume = volume;
+        source.spatialBlend = 1f;
+        source.rolloffMode = AudioRolloffMode.Logarithmic;
+        source.minDistance = hitMinDistance;
+        source.maxDistance = hitAudibleRange;
+        source.dopplerLevel = 0f;
+        source.playOnAwake = false;
+        source.Play();
+
+        Destroy(go, clip.length + 0.15f);
+    }
+
+    void EnsureFireAudio()
+    {
+        if (_fireAudio != null)
+            return;
+
+        _fireAudio = gameObject.AddComponent<AudioSource>();
+        _fireAudio.playOnAwake = false;
+        _fireAudio.spatialBlend = 0f;
+        _fireAudio.dopplerLevel = 0f;
+    }
+
+    void PlayFireSound()
+    {
+        if (fireClips == null || fireClips.Length == 0)
+            return;
+
+        AudioClip clip = null;
+        for (var attempt = 0; attempt < fireClips.Length; attempt++)
+        {
+            var candidate = fireClips[Random.Range(0, fireClips.Length)];
+            if (candidate != null)
+            {
+                clip = candidate;
+                break;
+            }
+        }
+
+        if (clip == null)
+            return;
+
+        EnsureFireAudio();
+        _fireAudio.PlayOneShot(clip, fireVolume);
+    }
+
+    static Vector3[] BuildJaggedPath(
+        Vector3 origin,
+        Vector3 direction,
+        Vector3 right,
+        Vector3 up,
+        float length,
+        int segments,
+        float jagAmount,
+        float wobblePhase)
+    {
+        segments = Mathf.Max(segments, 3);
+        var path = new Vector3[segments + 1];
+
+        for (var i = 0; i <= segments; i++)
+        {
+            var t = i / (float)segments;
+            var point = origin + direction * (length * t);
+            if (i > 0 && i < segments)
+            {
+                var wave = Mathf.Sin((i * 2.17f) * 1.9f + wobblePhase);
+                var wave2 = Mathf.Cos((i * 1.31f) * 2.4f + wobblePhase * 1.35f);
+                var falloff = Mathf.Sin(t * Mathf.PI);
+                point += (right * wave + up * wave2) * (jagAmount * falloff);
+            }
+
+            path[i] = point;
+        }
+
+        return path;
+    }
+
+    static LineRenderer CreateBoltLine(Transform parent, string name, float width, Color color, int sortingOrder)
+    {
+        var child = new GameObject(name);
+        child.transform.SetParent(parent, false);
+
+        var line = child.AddComponent<LineRenderer>();
+        line.useWorldSpace = true;
+        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        line.receiveShadows = false;
+        line.numCapVertices = 2;
+        line.numCornerVertices = 1;
+        line.textureMode = LineTextureMode.Stretch;
+        line.alignment = LineAlignment.View;
+        line.widthMultiplier = width;
+        line.sortingOrder = sortingOrder;
+        line.startColor = color;
+        line.endColor = color;
+        line.positionCount = 2;
+        return line;
+    }
+
+    static void UpdateBoltLine(
+        LineRenderer line,
+        Vector3[] path,
+        float headDistance,
+        float width,
+        Color color,
+        float alpha)
+    {
+        if (path == null || path.Length < 2)
+            return;
+
+        if (headDistance <= 1e-5f)
+        {
+            line.positionCount = 2;
+            line.SetPosition(0, path[0]);
+            line.SetPosition(1, path[0]);
+            return;
+        }
+
+        var count = 1;
+        var travelled = 0f;
+        for (var i = 1; i < path.Length; i++)
+        {
+            var seg = Vector3.Distance(path[i - 1], path[i]);
+            if (travelled + seg >= headDistance)
+            {
+                var segT = (headDistance - travelled) / Mathf.Max(seg, 1e-5f);
+                line.positionCount = count + 1;
+                for (var p = 0; p < count; p++)
+                    line.SetPosition(p, path[p]);
+                line.SetPosition(count, Vector3.Lerp(path[i - 1], path[i], segT));
+                break;
+            }
+
+            travelled += seg;
+            count = i + 1;
+            if (i == path.Length - 1)
+            {
+                line.positionCount = count;
+                for (var p = 0; p < count; p++)
+                    line.SetPosition(p, path[p]);
+            }
+        }
+
+        line.widthMultiplier = width;
+        var c = new Color(color.r, color.g, color.b, color.a * alpha);
+        line.startColor = c;
+        line.endColor = new Color(c.r, c.g, c.b, c.a * 0.15f);
+    }
+
+    void SpawnTipFlash(Vector3 origin, Vector3 direction)
+    {
+        if (_tipFlashPs == null)
+            return;
+
+        _tipFlashPs.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(direction));
+        _tipFlashPs.Clear(true);
+        _tipFlashPs.Play(true);
+    }
+
     static Material CreateFallbackBeamMaterial()
     {
         var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
             ?? Shader.Find("Sprites/Default");
-        return new Material(shader);
+        var material = new Material(shader);
+        ApplyBloomFriendlyMaterial(material, new Color(1.8f, 3.2f, 5.5f, 1f));
+        return material;
+    }
+
+    static void ApplyBloomFriendlyMaterial(Material material, Color hdrColor)
+    {
+        if (material == null)
+            return;
+
+        if (material.HasProperty("_Surface"))
+            material.SetFloat("_Surface", 1f);
+        if (material.HasProperty("_Blend"))
+            material.SetFloat("_Blend", 1f);
+        if (material.HasProperty("_BaseColor"))
+            material.SetColor("_BaseColor", hdrColor);
+        else if (material.HasProperty("_Color"))
+            material.SetColor("_Color", hdrColor);
     }
 }

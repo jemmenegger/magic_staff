@@ -10,6 +10,7 @@ public class StaffInputDebug : MonoBehaviour
     [SerializeField] Text guideText;
     [SerializeField] Text staffDiagnosticsText;
     [SerializeField] bool createGuideTextIfMissing = true;
+    [SerializeField] float guideRefreshInterval = 0.25f;
 
     StaffVoiceSummon _voice;
     StaffSpellDrawer _spell;
@@ -17,6 +18,7 @@ public class StaffInputDebug : MonoBehaviour
     StaffPoseDriver _poseDriver;
     string _lastButtonFlash = "";
     float _buttonFlashUntil;
+    float _nextGuideRefresh;
 
     const string GuideHeader =
         "<b>SPELL FLOW</b>\n" +
@@ -78,6 +80,11 @@ public class StaffInputDebug : MonoBehaviour
     {
         if (guideText == null)
             return;
+
+        if (Time.unscaledTime < _nextGuideRefresh)
+            return;
+
+        _nextGuideRefresh = Time.unscaledTime + guideRefreshInterval;
 
         var connected = OVRInput.GetConnectedControllers();
         var rTouch = (connected & OVRInput.Controller.RTouch) != 0;

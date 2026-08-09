@@ -18,6 +18,7 @@ public class StaffPoseDriver : MonoBehaviour
     [SerializeField] float switchHysteresis = 0.04f;
     [SerializeField] float releaseRadius = 0.11f;
     [SerializeField] Text diagnosticsText;
+    [SerializeField] float diagnosticsRefreshInterval = 0.25f;
 
     struct HandBinding
     {
@@ -46,6 +47,10 @@ public class StaffPoseDriver : MonoBehaviour
     bool _hasStaffPose;
     Vector3 _smoothVelocity;
     string _staffSource = "None";
+    float _nextDiagnosticsRefresh;
+    StaffSpellDrawer _spellDrawer;
+    StaffPokeBeam _pokeBeam;
+    StaffVoiceSummon _voiceSummon;
 
     void Awake()
     {
@@ -63,6 +68,9 @@ public class StaffPoseDriver : MonoBehaviour
         transform.SetParent(_staffVisual, false);
         BindHands();
         EnsureShaftLineMarkers();
+        _spellDrawer = GetComponent<StaffSpellDrawer>();
+        _pokeBeam = GetComponent<StaffPokeBeam>();
+        _voiceSummon = GetComponent<StaffVoiceSummon>();
     }
 
     void EnsureShaftLineMarkers()
@@ -458,6 +466,11 @@ public class StaffPoseDriver : MonoBehaviour
         if (diagnosticsText == null)
             return;
 
+        if (Time.unscaledTime < _nextDiagnosticsRefresh)
+            return;
+
+        _nextDiagnosticsRefresh = Time.unscaledTime + diagnosticsRefreshInterval;
+
         var driverLabel = _activeDriver switch
         {
             DriverHand.Left => "L",
@@ -476,16 +489,13 @@ public class StaffPoseDriver : MonoBehaviour
 
     string GetSpellDiagnosticLines()
     {
-        var spell = GetComponent<StaffSpellDrawer>();
-        var poke = GetComponent<StaffPokeBeam>();
         var lines = "";
-        if (spell != null)
-            lines += spell.DiagnosticLines + "\n";
-        if (poke != null)
-            lines += poke.DiagnosticLines + "\n";
-        var voice = GetComponent<StaffVoiceSummon>();
-        if (voice != null)
-            lines += voice.DiagnosticLines;
+        if (_spellDrawer != null)
+            lines += _spellDrawer.DiagnosticLines + "\n";
+        if (_pokeBeam != null)
+            lines += _pokeBeam.DiagnosticLines + "\n";
+        if (_voiceSummon != null)
+            lines += _voiceSummon.DiagnosticLines;
         return lines.TrimEnd();
     }
 }
