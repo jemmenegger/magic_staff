@@ -160,7 +160,7 @@ public static class OVRCustomGloveSetupEditor
             customSkeleton,
             OVRCustomSkeleton.RetargetingType.OculusSkeleton);
 
-        var wristBone = customSkeleton.CustomBones[(int)OVRSkeleton.BoneId.Hand_WristRoot];
+        var wristBone = EnsureWristMapped(customSkeleton, gloveRoot, isLeft);
         if (wristBone != null && gloveRenderer.rootBone != wristBone)
         {
             Undo.RecordObject(gloveRenderer, "Set custom hand root bone");
@@ -187,12 +187,43 @@ public static class OVRCustomGloveSetupEditor
                 $"\nAuto-map failed. Bone names must match Meta's {bonePrefix} convention.\n" +
                 $"Reference rig: PackageCache/.../Meshes/HandTracking/{referenceFbx}";
         }
+        else if (customSkeleton.CustomBones[(int)OVRSkeleton.BoneId.Hand_WristRoot] == null)
+        {
+            message +=
+                $"\nWARNING: Hand_WristRoot is still unmapped.\n" +
+                $"Rename the wrist bone to {(isLeft ? "b_l_wrist" : "b_r_wrist")} in Blender and re-export.";
+        }
+        else if (!isLeft && FindChildTransform(gloveRoot, "b_l_wrist") != null)
+        {
+            message +=
+                "\nWARNING: Right-hand FBX still contains b_l_wrist (left wrist name).\n" +
+                "Rename it to b_r_wrist in Blender so tracking and gem placement stay correct.";
+        }
         else
         {
             message += "\nSave the scene and test on device.";
         }
 
         return message;
+    }
+
+    static Transform EnsureWristMapped(OVRCustomSkeleton customSkeleton, Transform gloveRoot, bool isLeft)
+    {
+        var wristId = (int)OVRSkeleton.BoneId.Hand_WristRoot;
+        var wrist = customSkeleton.CustomBones[wristId];
+        if (wrist != null)
+            return wrist;
+
+        var primary = isLeft ? "b_l_wrist" : "b_r_wrist";
+        var misnamedMirror = isLeft ? "b_r_wrist" : "b_l_wrist";
+
+        wrist = FindChildTransform(gloveRoot, primary) ?? FindChildTransform(gloveRoot, misnamedMirror);
+        if (wrist == null)
+            return null;
+
+        Undo.RecordObject(customSkeleton, "Map wrist bone");
+        customSkeleton.CustomBones[wristId] = wrist;
+        return wrist;
     }
 
     static Transform FindChildTransform(Transform parent, string exactName)

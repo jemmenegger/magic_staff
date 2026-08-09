@@ -1,44 +1,9 @@
 fileFormatVersion: 2
-guid: 066f07022d53e094cabefd95463ce51f
+guid: c6d41359c2328684a907f9512ad509cb
 ModelImporter:
   serializedVersion: 24501
   internalIDToNameTable: []
-  externalObjects:
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: gemstone
-    second: {fileID: 2100000, guid: b42527ce48a6bae4da6273c18bb84f53, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: leatherglove
-    second: {fileID: 2100000, guid: a5016a86129c8d34688c23cb1e85df84, type: 2}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: base_color
-    second: {fileID: 2800000, guid: a4cb15b3a3881e745b365703dda83bba, type: 3}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: emissive
-    second: {fileID: 2800000, guid: 668e416e1750a1d479f27729857b7b90, type: 3}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: normal
-    second: {fileID: 2800000, guid: e40ec1c4666facf4bbd0ce695cd12715, type: 3}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: texture_0_metallic
-    second: {fileID: 2800000, guid: 99f23061a4edf1e4c9fa05a429952e69, type: 3}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: texture_0_roughness
-    second: {fileID: 2800000, guid: 576dbfaaeb5d16c48a9705a0192a9ba4, type: 3}
+  externalObjects: {}
   materials:
     materialImportMode: 2
     materialName: 0
