@@ -2,9 +2,9 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// Crystal light stages (only change when a circle completes):
-/// 1 idle (very dim) → 2 circle alone → 3 circle + "eclipse…" said while drawing.
-/// Ding + burst play only on stage 3 at circle completion.
+/// Crystal light stages (only change when an infinity completes):
+/// 1 idle (very dim) → 2 infinity alone → 3 infinity + "eclipse…" said while drawing.
+/// Ding + burst play only on stage 3 at infinity completion.
 /// </summary>
 public class StaffCrystalSpell : MonoBehaviour
 {
@@ -20,17 +20,29 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] float idleLightIntensity = 0.003f;
     [SerializeField] float idleEmissionScale = 0.2f;
 
-    [Header("Stage 2 — circle completed (no eclipse phrase)")]
+    [Header("Stage 2 — infinity completed (no eclipse phrase)")]
     [SerializeField] Color circleLightColor = new(0.26f, 0.88f, 0.79f, 1f);
     [SerializeField] float circleLightIntensity = 0.035f;
     [SerializeField] Color circleBaseColor = new(0.55f, 0.32f, 0.28f, 1f);
     [SerializeField] Color circleEmission = new(0.45f, 0.22f, 0.18f, 1f);
 
-    [Header("Stage 3 — circle + eclipse phrase during draw")]
+    [Header("Stage 3 — infinity + eclipse phrase during draw")]
     [SerializeField] Color eclipseLightColor = new(1f, 0.82f, 0.45f, 1f);
     [SerializeField] float eclipseLightIntensity = 0.12f;
     [SerializeField] Color eclipseBaseColor = new(0.95f, 0.45f, 0.18f, 1f);
     [SerializeField] Color eclipseEmission = new(1.2f, 0.65f, 0.2f, 1f);
+
+    [Header("Spiral — completed (no astral phrase)")]
+    [SerializeField] Color spiralLightColor = new(0.35f, 0.95f, 0.72f, 1f);
+    [SerializeField] float spiralLightIntensity = 0.035f;
+    [SerializeField] Color spiralBaseColor = new(0.28f, 0.55f, 0.42f, 1f);
+    [SerializeField] Color spiralEmission = new(0.22f, 0.55f, 0.38f, 1f);
+
+    [Header("Spiral + astral implosion during draw")]
+    [SerializeField] Color astralLightColor = new(0.85f, 0.45f, 1f, 1f);
+    [SerializeField] float astralLightIntensity = 0.12f;
+    [SerializeField] Color astralBaseColor = new(0.62f, 0.22f, 0.95f, 1f);
+    [SerializeField] Color astralEmission = new(0.95f, 0.35f, 1.35f, 1f);
 
     [Header("Completion feedback (stage 3 only)")]
     [SerializeField] AudioClip dingClip;
@@ -163,13 +175,17 @@ public class StaffCrystalSpell : MonoBehaviour
         _status = "Eclipse queued";
     }
 
-    /// <summary>Called when circle completes. Light + ding only happen here.</summary>
-    public void ActivateSummon(bool eclipseDuringDraw)
+    public void NotifyAstralQueued()
+    {
+        _status = "Astral queued";
+    }
+
+    public void ActivateSummon(StaffSummonKind kind)
     {
         if (_activeRoutine != null)
             StopCoroutine(_activeRoutine);
 
-        _activeRoutine = StartCoroutine(SummonRoutine(eclipseDuringDraw));
+        _activeRoutine = StartCoroutine(SummonRoutine(kind));
     }
 
     void PlayCompletionDing()
@@ -183,20 +199,26 @@ public class StaffCrystalSpell : MonoBehaviour
         _audio.PlayOneShot(dingClip, dingVolume);
     }
 
-    IEnumerator SummonRoutine(bool eclipseDuringDraw)
+    IEnumerator SummonRoutine(StaffSummonKind kind)
     {
         if (_runtimeMaterial == null && crystalInnerRenderer != null)
             _runtimeMaterial = crystalInnerRenderer.material;
 
-        var targetBase = eclipseDuringDraw ? eclipseBaseColor : circleBaseColor;
-        var targetEmission = eclipseDuringDraw ? eclipseEmission : circleEmission;
-        var targetLightColor = eclipseDuringDraw ? eclipseLightColor : circleLightColor;
-        var targetLightIntensity = eclipseDuringDraw ? eclipseLightIntensity : circleLightIntensity;
+        var enhanced = kind is StaffSummonKind.InfinityEclipse or StaffSummonKind.SpiralAstral;
+        GetVisualTargets(kind, out var targetBase, out var targetEmission, out var targetLightColor, out var targetLightIntensity);
 
-        _status = eclipseDuringDraw ? "Stage 3 (eclipse!)" : "Stage 2 (circle)";
-        Debug.Log($"StaffCrystalSpell: circle complete → stage {(eclipseDuringDraw ? 3 : 2)}", this);
+        _status = kind switch
+        {
+            StaffSummonKind.InfinityEclipse => "Stage 3 (eclipse!)",
+            StaffSummonKind.SpiralAstral => "Astral implosion!",
+            StaffSummonKind.Spiral => "Spiral cast",
+            _ => "Stage 2 (infinity)"
+        };
+#if UNITY_EDITOR
+        Debug.Log($"StaffCrystalSpell: summon complete → {kind}", this);
+#endif
 
-        if (eclipseDuringDraw)
+        if (enhanced)
         {
             PlayCompletionDing();
             if (_burstRoutine != null)
@@ -214,6 +236,42 @@ public class StaffCrystalSpell : MonoBehaviour
 
         ApplyStage1Idle();
         _activeRoutine = null;
+    }
+
+    void GetVisualTargets(
+        StaffSummonKind kind,
+        out Color targetBase,
+        out Color targetEmission,
+        out Color targetLightColor,
+        out float targetLightIntensity)
+    {
+        switch (kind)
+        {
+            case StaffSummonKind.InfinityEclipse:
+                targetBase = eclipseBaseColor;
+                targetEmission = eclipseEmission;
+                targetLightColor = eclipseLightColor;
+                targetLightIntensity = eclipseLightIntensity;
+                break;
+            case StaffSummonKind.Spiral:
+                targetBase = spiralBaseColor;
+                targetEmission = spiralEmission;
+                targetLightColor = spiralLightColor;
+                targetLightIntensity = spiralLightIntensity;
+                break;
+            case StaffSummonKind.SpiralAstral:
+                targetBase = astralBaseColor;
+                targetEmission = astralEmission;
+                targetLightColor = astralLightColor;
+                targetLightIntensity = astralLightIntensity;
+                break;
+            default:
+                targetBase = circleBaseColor;
+                targetEmission = circleEmission;
+                targetLightColor = circleLightColor;
+                targetLightIntensity = circleLightIntensity;
+                break;
+        }
     }
 
     IEnumerator BurstRoutine()

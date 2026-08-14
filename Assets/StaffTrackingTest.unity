@@ -3062,6 +3062,59 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: c93fb8fbfa4aaf247b8b7471ad297a65, type: 3}
   m_PrefabInstance: {fileID: 1303488976}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1369030243
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1369030245}
+  - component: {fileID: 1369030244}
+  m_Layer: 0
+  m_Name: ColliderTest
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!65 &1369030244
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1369030243}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1, y: 9.86, z: 9.91}
+  m_Center: {x: 0, y: 0, z: 0}
+--- !u!4 &1369030245
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1369030243}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 17.85103, y: 5.84, z: 6.25}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1432556347
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -3850,6 +3903,10 @@ GameObject:
   - component: {fileID: 1629133887}
   - component: {fileID: 1629133888}
   - component: {fileID: 1629133889}
+  - component: {fileID: 1629133890}
+  - component: {fileID: 1629133891}
+  - component: {fileID: 1629133892}
+  - component: {fileID: 1629133893}
   m_Layer: 0
   m_Name: StaffTrackingOffset
   m_TagString: Untagged
@@ -3909,24 +3966,39 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StaffSpellDrawer
   penTip: {fileID: 2070662494}
-  minPointSpacing: 0.006
-  trailLifetime: 2.8
-  trailRibbonLifetime: 1.6
-  sparkleSizeMin: 0.004
-  sparkleSizeMax: 0.014
-  sparkleEmissionRate: 28
+  minPointSpacing: 0.004
+  trailLifetime: 4.5
+  minVertexDistance: 0.002
+  lineWidth: 0.0045
   trailMaterial: {fileID: 2100000, guid: a4e8c2d1f9b076543210fedcba876543, type: 2}
-  trailColor: {r: 0.45, g: 0.92, b: 1, a: 1}
-  trailAccentColor: {r: 0.75, g: 0.35, b: 1, a: 1}
+  trailColor: {r: 1, g: 1, b: 1, a: 0.38}
+  trailAccentColor: {r: 0.88, g: 0.9, b: 0.95, a: 0.38}
+  trailAlpha: 0.38
+  shapeHintMinPoints: 12
   requireVoiceArm: 1
-  minPoints: 18
-  minRadius: 0.05
-  maxRadius: 0.5
+  sparkleChance: 0.22
+  sparkleMaxParticles: 20
+  sparkleSize: 0.006
+  minInfinityPoints: 28
+  minInfinityLobeRadius: 0.04
+  maxInfinityLobeRadius: 0.48
   closeDistance: 0.12
-  maxRadiusError: 0.28
-  minCoverageDegrees: 270
+  maxCenterCrossRatio: 0.38
+  minInfinitySweepDegrees: 520
+  maxInfinitySweepDegrees: 920
+  minInfinityLobePeaks: 2
+  maxCircleLikeUniformity: 0.18
+  minSpiralPoints: 24
+  minSpiralTurns: 2.4
+  maxSpiralTurns: 3.6
+  minSpiralShrink: 0.22
+  minSpiralOuterRadius: 0.05
+  maxSpiralOuterRadius: 0.5
   recognizeCooldown: 1.5
   crystalSpell: {fileID: 1629133888}
+  markerProjectile: {fileID: 1629133890}
+  eclipseCooldown: {fileID: 1629133891}
+  astralCooldown: {fileID: 1629133892}
   drawingLoopClip: {fileID: 8300000, guid: 23559aaaabfdbe34aabaf476b6d5b2b4, type: 3}
   successClip: {fileID: 8300000, guid: cc9e5fc74075ced4f9fdec95c927de14, type: 3}
   drawingVolume: 0.3
@@ -3960,7 +4032,7 @@ MonoBehaviour:
   hitSkinOffset: 0.03
   coreWidth: 0.009
   haloWidth: 0.018
-  connectFadeDuration: 0.08
+  connectFadeDuration: 0.03
   jagSegments: 12
   jagAmount: 0.04
   wobbleSpeed: 42
@@ -3997,15 +4069,20 @@ MonoBehaviour:
   voiceExperience: {fileID: 2109876502}
   witConfiguration: {fileID: 11400000, guid: b7c8d9e0f1a2345678901234abcdef01, type: 2}
   spellDrawer: {fileID: 1629133885}
+  eclipseCooldown: {fileID: 1629133891}
+  astralCooldown: {fileID: 1629133892}
   armIntents: unveil
   armKeywords: unveil
-  enhanceIntents: eclipse_of_the_seven_skies,eclipse
-  enhanceKeywords: eclipse of the seven skies,eclipse,seven skies
+  eclipseIntents: eclipse_of_the_seven_skies,eclipse
+  eclipseKeywords: eclipse of the seven skies,eclipse,seven skies
+  astralIntents: astroimplosion,astro_implosion,astral_implosion,astral
+  astralKeywords: astro implosion,astroimplosion,astral implosion,astral,astro
   drawWindowSeconds: 8
   listenContinuously: 1
   usePlatformServices: 0
   allowLeftControllerXTest: 1
   allowLeftControllerYTest: 1
+  allowRightControllerYTest: 1
 --- !u!114 &1629133888
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4031,6 +4108,14 @@ MonoBehaviour:
   eclipseLightIntensity: 0.12
   eclipseBaseColor: {r: 0.95, g: 0.45, b: 0.18, a: 1}
   eclipseEmission: {r: 1.2, g: 0.65, b: 0.2, a: 1}
+  spiralLightColor: {r: 0.35, g: 0.95, b: 0.72, a: 1}
+  spiralLightIntensity: 0.035
+  spiralBaseColor: {r: 0.28, g: 0.55, b: 0.42, a: 1}
+  spiralEmission: {r: 0.22, g: 0.55, b: 0.38, a: 1}
+  astralLightColor: {r: 0.85, g: 0.45, b: 1, a: 1}
+  astralLightIntensity: 0.12
+  astralBaseColor: {r: 0.62, g: 0.22, b: 0.95, a: 1}
+  astralEmission: {r: 0.95, g: 0.35, b: 1.35, a: 1}
   dingClip: {fileID: 8300000, guid: 207ee592145fba544815e05656a8c8c8, type: 3}
   dingVolume: 1
   burstColor: {r: 1, g: 0.78, b: 0.35, a: 0.45}
@@ -4056,6 +4141,131 @@ MonoBehaviour:
   staffDiagnosticsText: {fileID: 0}
   createGuideTextIfMissing: 1
   guideRefreshInterval: 0.25
+--- !u!114 &1629133890
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1629133882}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f8e2c1a9b7d6543e0f1a2b3c4d5e6f7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StaffMarkerProjectile
+  launchPoint: {fileID: 2070662494}
+  aimReference: {fileID: 1087099987}
+  eclipseStrike: {fileID: 1629133893}
+  chargeDelay: 2.3
+  stickLifetime: 3
+  chargeClip: {fileID: 8300000, guid: 0467bf20b90e7a74da7aff319024faf5, type: 3}
+  chargeVolume: 0.85
+  speed: 10
+  maxRange: 35
+  markerRadius: 0.012
+  hitSkinOffset: 0.008
+  hitMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  circleColor: {r: 0.55, g: 0.92, b: 1, a: 0.55}
+  circleEclipseColor: {r: 1, g: 0.78, b: 0.38, a: 0.6}
+  spiralColor: {r: 0.5, g: 0.95, b: 0.72, a: 0.55}
+  spiralAstralColor: {r: 0.82, g: 0.38, b: 1, a: 0.65}
+--- !u!114 &1629133891
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1629133882}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7f8a9b0c1d2e3f405162738495a6b7c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StaffGloveGemCooldown
+  spellLabel: Eclipse
+  hand: 1
+  cooldownSeconds: 10
+  gemRenderer: {fileID: 0}
+  cooldownEmissionScale: 0.12
+  readyIdleEmissionScale: 1
+  readyPulseEmissionScale: 2.6
+  pulseUpSeconds: 0.35
+  flickerSeconds: 4
+  flickerSpeed: 9
+  readyClip: {fileID: 8300000, guid: 52af621c02da86d4e943354010d7fc28, type: 3}
+  readyVolume: 0.85
+  readyMinDistance: 0.06
+  readyMaxDistance: 10
+--- !u!114 &1629133892
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1629133882}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7f8a9b0c1d2e3f405162738495a6b7c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StaffGloveGemCooldown
+  spellLabel: Astral
+  hand: 0
+  cooldownSeconds: 10
+  gemRenderer: {fileID: 0}
+  cooldownEmissionScale: 0.12
+  readyIdleEmissionScale: 1
+  readyPulseEmissionScale: 2.6
+  pulseUpSeconds: 0.35
+  flickerSeconds: 4
+  flickerSpeed: 9
+  readyClip: {fileID: 8300000, guid: 3aadd05fb9ddda24b9ac40c36b2cdde3, type: 3}
+  readyVolume: 0.85
+  readyMinDistance: 0.06
+  readyMaxDistance: 10
+--- !u!114 &1629133893
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1629133882}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b2c3d4e5f6789012345678abcdef0123, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StaffEclipseLightningStrike
+  strikeMaterial: {fileID: 2100000, guid: c3d4e5f6789012345678abcdef012345, type: 2}
+  lightningPostFx: {fileID: 0}
+  strikeHeight: 12
+  boltTravelSpeed: 95
+  startCoreWidth: 0.11
+  endCoreWidth: 0.012
+  startHaloWidth: 0.2
+  endHaloWidth: 0.028
+  jagSegments: 16
+  jagAmount: 0.22
+  wobbleSpeed: 48
+  fadeDuration: 0.08
+  maxConcurrentStrikes: 2
+  coreColor: {r: 1, g: 0.92, b: 0.72, a: 1}
+  haloColor: {r: 1, g: 0.72, b: 0.28, a: 0.35}
+  lightPeakIntensity: 18
+  lightRange: 14
+  lightFadeDuration: 0.35
+  lightColor: {r: 1, g: 0.82, b: 0.45, a: 1}
+  scorchRadius: 0.45
+  scorchLifetime: 1.8
+  strikeClips:
+  - {fileID: 8300000, guid: b3f6a2adf5f192d4db364d26230575ec, type: 3}
+  - {fileID: 8300000, guid: a9fee1836f2afe045bd22d694a461da0, type: 3}
+  impactClips:
+  - {fileID: 8300000, guid: 17ba00fb1b7784447a90b53974fdd203, type: 3}
+  - {fileID: 8300000, guid: 2ff5ea8f5a2bc2c40be1b3b0dfc70841, type: 3}
+  - {fileID: 8300000, guid: c41f222378d10a446b783e45d3cfccfe, type: 3}
+  strikeVolume: 0.9
+  impactVolume: 1
+  audibleRange: 28
 --- !u!1 &1651356987
 GameObject:
   m_ObjectHideFlags: 0
@@ -4596,6 +4806,52 @@ MonoBehaviour:
   baseBloomIntensity: 0.62
   pulseBloomIntensity: 1.35
   pulseDuration: 0.22
+--- !u!1 &1999000001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1999000002}
+  - component: {fileID: 1999000003}
+  m_Layer: 0
+  m_Name: AmbientAudio
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1999000002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1999000001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1999000003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1999000001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1c2d3e4f5a6789012345678bcdef012, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StaffAmbientAudio
+  ambientClip: {fileID: 8300000, guid: b2b038829e954dd4b9d277a6e07d09ae, type: 3}
+  volume: 0.1
 --- !u!1001 &2022745079
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -4887,6 +5143,7 @@ SceneRoots:
   - {fileID: 270979245}
   - {fileID: 2109876501}
   - {fileID: 1987654321}
+  - {fileID: 1999000002}
   - {fileID: 1618765690}
   - {fileID: 1814617654}
   - {fileID: 262905983}
@@ -4894,3 +5151,4 @@ SceneRoots:
   - {fileID: 732272130}
   - {fileID: 434270380}
   - {fileID: 762023968}
+  - {fileID: 1369030245}

@@ -3,8 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Records a fading trail from the crystal tip when voice-armed, then recognizes circles.
-/// Completing a circle charges the crystal (material + point light) instead of spawning geometry.
+/// Voice-armed magic stroke from the crystal tip. One slim trail + light sparkles.
 /// </summary>
 [DefaultExecutionOrder(250)]
 public class StaffSpellDrawer : MonoBehaviour
@@ -17,30 +16,66 @@ public class StaffSpellDrawer : MonoBehaviour
 
     [Header("Pen")]
     [SerializeField] Transform penTip;
-    [SerializeField] float minPointSpacing = 0.006f;
+    [SerializeField] float minPointSpacing = 0.004f;
 
-    [Header("Trail")]
-    [SerializeField] float trailLifetime = 2.8f;
-    [SerializeField] float trailRibbonLifetime = 1.6f;
-    [SerializeField] float sparkleSizeMin = 0.004f;
-    [SerializeField] float sparkleSizeMax = 0.014f;
-    [SerializeField] float sparkleEmissionRate = 28f;
+    [Header("Magic line")]
+    [SerializeField] float trailLifetime = 4.5f;
+    [SerializeField] float minVertexDistance = 0.002f;
+    [SerializeField] float lineWidth = 0.0045f;
     [SerializeField] Material trailMaterial;
-    [SerializeField] Color trailColor = new(0.7f, 0.95f, 1f, 1f);
-    [SerializeField] Color trailAccentColor = new(0.85f, 0.45f, 1f, 1f);
+    [SerializeField] float trailAlpha = 0.38f;
     [SerializeField] bool requireVoiceArm = true;
 
-    [Header("Circle detection")]
-    [SerializeField] int minPoints = 18;
-    [SerializeField] float minRadius = 0.05f;
-    [SerializeField] float maxRadius = 0.5f;
+    [Header("Trail colors")]
+    [SerializeField] int shapeHintMinPoints = 12;
+
+    [Header("Sparkles")]
+    [SerializeField] float sparkleChance = 0.22f;
+    [SerializeField] int sparkleMaxParticles = 20;
+    [SerializeField] float sparkleSize = 0.006f;
+
+    [Header("Infinity detection (ends must connect)")]
+    [SerializeField] int minInfinityPoints = 28;
+    [SerializeField] float minInfinityLobeRadius = 0.04f;
+    [SerializeField] float maxInfinityLobeRadius = 0.48f;
     [SerializeField] float closeDistance = 0.12f;
-    [SerializeField] float maxRadiusError = 0.28f;
-    [SerializeField] float minCoverageDegrees = 270f;
+    [SerializeField] float maxCenterCrossRatio = 0.38f;
+    [SerializeField] float minInfinitySweepDegrees = 520f;
+    [SerializeField] float maxInfinitySweepDegrees = 920f;
+    [SerializeField] int minInfinityLobePeaks = 2;
+    [SerializeField] float maxCircleLikeUniformity = 0.18f;
+
+    [Header("Spiral detection")]
+    [SerializeField] int minSpiralPoints = 24;
+    [SerializeField] float minSpiralTurns = 2.4f;
+    [SerializeField] float maxSpiralTurns = 3.6f;
+    [SerializeField] float minSpiralShrink = 0.22f;
+    [SerializeField] float minSpiralOuterRadius = 0.05f;
+    [SerializeField] float maxSpiralOuterRadius = 0.5f;
+
     [SerializeField] float recognizeCooldown = 1.5f;
 
     [Header("Crystal summon")]
     [SerializeField] StaffCrystalSpell crystalSpell;
+    [SerializeField] StaffMarkerProjectile markerProjectile;
+    [SerializeField] StaffGloveGemCooldown eclipseCooldown;
+    [SerializeField] StaffGloveGemCooldown astralCooldown;
+
+    enum QueuedEnhancement
+    {
+        None,
+        Eclipse,
+        Astral
+    }
+
+    enum TrailDrawState
+    {
+        Default,
+        Infinity,
+        InfinityEclipse,
+        Spiral,
+        SpiralAstral
+    }
 
     [Header("Audio")]
     [SerializeField] AudioClip drawingLoopClip;
@@ -50,22 +85,25 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float drawingFadeSeconds = 0.35f;
 
     readonly List<TrailPoint> _points = new();
-    ParticleSystem _sparkleParticles;
-    ParticleSystem _glitterParticles;
-    ParticleSystem.EmissionModule _sparkleEmission;
-    ParticleSystem.EmissionModule _glitterEmission;
-    Material _sparkleMaterial;
-    Material _glitterMaterial;
+    readonly List<Vector3> _detectScratch = new();
+    TrailRenderer _trail;
+    ParticleSystem _sparkles;
+    Material _lineMaterial;
+    static Texture2D _starTexture;
     AudioSource _drawingAudio;
     Coroutine _drawingFadeRoutine;
     float _lastRecognizeTime = -999f;
     float _armedUntil;
-    bool _enhanced;
+    QueuedEnhancement _queuedEnhancement;
+    TrailDrawState _trailDrawState = TrailDrawState.Default;
     bool _drawingLoopActive;
+    bool _emitting;
     string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
-    public bool IsEnhanced => _enhanced;
+    public bool IsEclipseQueued => _queuedEnhancement == QueuedEnhancement.Eclipse;
+    public bool IsAstralQueued => _queuedEnhancement == QueuedEnhancement.Astral;
+    public bool IsEnhanced => _queuedEnhancement != QueuedEnhancement.None;
 
     public string DiagnosticLines
     {
@@ -76,9 +114,16 @@ public class StaffSpellDrawer : MonoBehaviour
 
             var remaining = requireVoiceArm ? Mathf.Max(0f, _armedUntil - Time.time) : 0f;
             var timer = requireVoiceArm ? $" ({remaining:F1}s)" : "";
-            var enhance = _enhanced ? " + eclipse queued" : "";
+            var enhance = _queuedEnhancement switch
+            {
+                QueuedEnhancement.Eclipse => " + eclipse queued",
+                QueuedEnhancement.Astral => " + astral queued",
+                _ => ""
+            };
+            var eclipse = eclipseCooldown != null ? $"\n{eclipseCooldown.DiagnosticLines}" : "";
+            var astral = astralCooldown != null ? $"\n{astralCooldown.DiagnosticLines}" : "";
             var crystal = crystalSpell != null ? $"\n{crystalSpell.DiagnosticLines}" : "";
-            return $"Spell: {_status}{timer}{enhance}\nTrail pts: {_points.Count}/{minPoints}{crystal}";
+            return $"Spell: {_status}{timer}{enhance}\nTrail pts: {_points.Count}{eclipse}{astral}{crystal}";
         }
     }
 
@@ -87,301 +132,54 @@ public class StaffSpellDrawer : MonoBehaviour
         if (penTip == null)
             penTip = FindPenTip();
 
-        if (crystalSpell == null)
-            crystalSpell = GetComponent<StaffCrystalSpell>();
+        crystalSpell ??= GetComponent<StaffCrystalSpell>();
+        markerProjectile ??= GetComponent<StaffMarkerProjectile>();
 
-        CreateSparkleTrailSystems();
-        SetTrailEmitting(false);
+        BuildVisuals();
+        SetEmitting(false);
     }
 
     public void ArmDrawing(float seconds)
     {
         _armedUntil = Time.time + seconds;
-        _enhanced = false;
-        _status = "Draw!";
+        _queuedEnhancement = QueuedEnhancement.None;
+        _trailDrawState = TrailDrawState.Default;
+        _status = "Draw ∞ or spiral!";
         _points.Clear();
-        SyncTrailLifetimeSettings();
-        ClearTrailVisual();
-        SetTrailEmitting(true);
-
+        ClearVisuals();
+        ApplyTrailLook();
+        SetEmitting(true);
         StartDrawingLoop();
     }
 
-    public void SetEnhanced(bool enhanced)
+    public void SetEclipseQueued()
     {
         if (!IsDrawingArmed)
             return;
 
-        _enhanced = enhanced;
-        _status = enhanced ? "Eclipse heard — finish circle!" : "Draw circle!";
-
-        if (enhanced && crystalSpell != null)
-            crystalSpell.NotifyEclipseQueued();
-
-        UpdateTrailColors();
-        Debug.Log($"StaffSpellDrawer: eclipse queued={enhanced}", this);
-    }
-
-    Transform FindPenTip()
-    {
-        foreach (var t in GetComponentsInChildren<Transform>(true))
-        {
-            if (t.name is "CrystalTip" or "StaffTop")
-                return t;
-        }
-
-        return transform;
-    }
-
-    void CreateSparkleTrailSystems()
-    {
-        if (penTip == null)
+        if (eclipseCooldown != null && !eclipseCooldown.IsReady)
             return;
 
-        _sparkleMaterial = trailMaterial != null ? new Material(trailMaterial) : CreateFallbackTrailMaterial();
-        _glitterMaterial = trailMaterial != null ? new Material(trailMaterial) : CreateFallbackTrailMaterial();
-        ApplySparkleMaterial(_sparkleMaterial, new Color(1.8f, 2.6f, 3.5f, 1f));
-        ApplySparkleMaterial(_glitterMaterial, new Color(2.4f, 1.8f, 3.2f, 0.85f));
-
-        var root = new GameObject("SpellSparkleTrail");
-        root.transform.SetParent(penTip, false);
-        root.transform.localPosition = Vector3.zero;
-
-        _sparkleParticles = BuildSparkleSystem(
-            root.transform,
-            "SparkleRibbon",
-            _sparkleMaterial,
-            sparkleEmissionRate,
-            sparkleSizeMin,
-            sparkleSizeMax,
-            trailLifetime,
-            trailRibbonLifetime,
-            true);
-
-        _glitterParticles = BuildSparkleSystem(
-            root.transform,
-            "SparkleGlitter",
-            _glitterMaterial,
-            sparkleEmissionRate * 0.45f,
-            sparkleSizeMin * 0.6f,
-            sparkleSizeMax * 1.35f,
-            trailLifetime * 0.85f,
-            trailRibbonLifetime * 0.75f,
-            false);
-
-        _sparkleEmission = _sparkleParticles.emission;
-        _glitterEmission = _glitterParticles.emission;
-        ApplyTrailColors();
+        _queuedEnhancement = QueuedEnhancement.Eclipse;
+        _trailDrawState = TrailDrawState.InfinityEclipse;
+        _status = "Eclipse heard — finish ∞!";
+        crystalSpell?.NotifyEclipseQueued();
+        ApplyTrailLook();
     }
 
-    ParticleSystem BuildSparkleSystem(
-        Transform parent,
-        string name,
-        Material material,
-        float emissionRate,
-        float sizeMin,
-        float sizeMax,
-        float particleLifetime,
-        float ribbonLifetime,
-        bool enableTrails)
+    public void SetAstralQueued()
     {
-        var go = new GameObject(name);
-        go.transform.SetParent(parent, false);
-        go.transform.localPosition = Vector3.zero;
-
-        var ps = go.AddComponent<ParticleSystem>();
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-
-        var main = ps.main;
-        main.duration = 5f;
-        main.loop = true;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.startLifetime = particleLifetime;
-        main.startSpeed = 0f;
-        main.startSize = new ParticleSystem.MinMaxCurve(sizeMin, sizeMax);
-        main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-        main.gravityModifier = 0f;
-        main.maxParticles = enableTrails ? 800 : 400;
-        main.playOnAwake = false;
-        main.scalingMode = ParticleSystemScalingMode.Local;
-
-        var emission = ps.emission;
-        emission.rateOverTime = emissionRate;
-
-        var shape = ps.shape;
-        shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.radius = 0.003f;
-
-        var colorOverLifetime = ps.colorOverLifetime;
-        colorOverLifetime.enabled = true;
-        colorOverLifetime.color = CreateTrailColorGradient(_enhanced);
-
-        var sizeOverLifetime = ps.sizeOverLifetime;
-        sizeOverLifetime.enabled = true;
-        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-            new Keyframe(0f, 0.2f),
-            new Keyframe(0.08f, 1f),
-            new Keyframe(0.65f, 0.75f),
-            new Keyframe(1f, 0f)));
-
-        var rotationOverLifetime = ps.rotationOverLifetime;
-        rotationOverLifetime.enabled = true;
-        rotationOverLifetime.z = new ParticleSystem.MinMaxCurve(-180f, 180f);
-
-        if (enableTrails)
-        {
-            var trails = ps.trails;
-            trails.enabled = true;
-            trails.mode = ParticleSystemTrailMode.PerParticle;
-            trails.ratio = 1f;
-            trails.lifetime = new ParticleSystem.MinMaxCurve(ribbonLifetime);
-            trails.minVertexDistance = 0.006f;
-            trails.worldSpace = true;
-            trails.dieWithParticles = true;
-            trails.inheritParticleColor = true;
-            trails.widthOverTrail = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-                new Keyframe(0f, 1f),
-                new Keyframe(0.35f, 0.65f),
-                new Keyframe(1f, 0f)));
-        }
-
-        var renderer = go.GetComponent<ParticleSystemRenderer>();
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.material = material;
-        if (enableTrails)
-            renderer.trailMaterial = material;
-
-        return ps;
-    }
-
-    static void ApplySparkleMaterial(Material material, Color hdr)
-    {
-        if (material == null)
+        if (!IsDrawingArmed)
             return;
 
-        if (material.HasProperty("_Surface"))
-            material.SetFloat("_Surface", 1f);
-        if (material.HasProperty("_Blend"))
-            material.SetFloat("_Blend", 1f);
-        if (material.HasProperty("_BaseColor"))
-            material.SetColor("_BaseColor", hdr);
-    }
-
-    ParticleSystem.MinMaxGradient CreateTrailColorGradient(bool enhanced)
-    {
-        var primary = enhanced
-            ? Color.Lerp(trailColor, new Color(1f, 0.72f, 0.28f, 1f), 0.55f)
-            : trailColor;
-        var accent = enhanced
-            ? new Color(1f, 0.45f, 0.15f, 1f)
-            : trailAccentColor;
-
-        var gradient = new Gradient();
-        gradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(primary * 2.2f, 0f),
-                new GradientColorKey(Color.Lerp(primary, accent, 0.55f) * 1.8f, 0.45f),
-                new GradientColorKey(accent * 1.4f, 1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(1f, 0.08f),
-                new GradientAlphaKey(0.85f, 0.55f),
-                new GradientAlphaKey(0f, 1f)
-            });
-        return new ParticleSystem.MinMaxGradient(gradient);
-    }
-
-    void ApplyTrailColors()
-    {
-        if (_sparkleParticles != null)
-        {
-            var colorOverLifetime = _sparkleParticles.colorOverLifetime;
-            colorOverLifetime.color = CreateTrailColorGradient(_enhanced);
-        }
-
-        if (_glitterParticles != null)
-        {
-            var colorOverLifetime = _glitterParticles.colorOverLifetime;
-            colorOverLifetime.color = CreateTrailColorGradient(_enhanced);
-        }
-    }
-
-    void UpdateTrailColors()
-    {
-        ApplyTrailColors();
-    }
-
-    void SyncTrailLifetimeSettings()
-    {
-        if (_sparkleParticles == null)
+        if (astralCooldown != null && !astralCooldown.IsReady)
             return;
 
-        var sparkleMain = _sparkleParticles.main;
-        sparkleMain.startLifetime = trailLifetime;
-
-        var sparkleTrails = _sparkleParticles.trails;
-        sparkleTrails.lifetime = new ParticleSystem.MinMaxCurve(trailRibbonLifetime);
-
-        if (_glitterParticles != null)
-        {
-            var glitterMain = _glitterParticles.main;
-            glitterMain.startLifetime = trailLifetime * 0.85f;
-
-            var glitterTrails = _glitterParticles.trails;
-            if (glitterTrails.enabled)
-                glitterTrails.lifetime = new ParticleSystem.MinMaxCurve(trailRibbonLifetime * 0.75f);
-        }
-
-        _sparkleEmission.rateOverTime = sparkleEmissionRate;
-        _glitterEmission.rateOverTime = sparkleEmissionRate * 0.45f;
-    }
-
-    void SetTrailEmitting(bool emitting)
-    {
-        if (_sparkleParticles == null)
-            return;
-
-        _sparkleEmission.enabled = emitting;
-        _glitterEmission.enabled = emitting;
-
-        if (emitting)
-        {
-            if (!_sparkleParticles.isPlaying)
-                _sparkleParticles.Play();
-            if (_glitterParticles != null && !_glitterParticles.isPlaying)
-                _glitterParticles.Play();
-        }
-        else
-        {
-            _sparkleParticles.Stop(false, ParticleSystemStopBehavior.StopEmitting);
-            _glitterParticles?.Stop(false, ParticleSystemStopBehavior.StopEmitting);
-        }
-    }
-
-    void ClearTrailVisual()
-    {
-        _sparkleParticles?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        _glitterParticles?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-    }
-
-    static Material CreateFallbackTrailMaterial()
-    {
-        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-            ?? Shader.Find("Sprites/Default");
-        var mat = new Material(shader);
-        if (mat.HasProperty("_Surface"))
-            mat.SetFloat("_Surface", 1f);
-        if (mat.HasProperty("_Blend"))
-            mat.SetFloat("_Blend", 1f);
-        if (mat.HasProperty("_BaseColor"))
-            mat.SetColor("_BaseColor", new Color(1.6f, 2.4f, 3.2f, 1f));
-        return mat;
+        _queuedEnhancement = QueuedEnhancement.Astral;
+        _trailDrawState = TrailDrawState.SpiralAstral;
+        _status = "Astral heard — finish spiral!";
+        crystalSpell?.NotifyAstralQueued();
+        ApplyTrailLook();
     }
 
     void LateUpdate()
@@ -393,13 +191,88 @@ public class StaffSpellDrawer : MonoBehaviour
         {
             StopDrawingLoop();
             _status = "Say \"Unveil\"";
-            SetTrailEmitting(false);
+            SetEmitting(false);
             return;
         }
 
         RecordPoint(penTip.position);
         CullOldPoints();
-        TryRecognizeCircle();
+        UpdateTrailDrawState();
+        TryRecognizeShape();
+    }
+
+    void FillDetectScratch()
+    {
+        _detectScratch.Clear();
+        foreach (var p in _points)
+            _detectScratch.Add(p.Position);
+    }
+
+    void UpdateTrailDrawState()
+    {
+        var next = ResolveTrailDrawState();
+        if (next == _trailDrawState)
+            return;
+
+        _trailDrawState = next;
+        ApplyTrailLook();
+    }
+
+    TrailDrawState ResolveTrailDrawState()
+    {
+        if (_queuedEnhancement == QueuedEnhancement.Eclipse)
+            return TrailDrawState.InfinityEclipse;
+        if (_queuedEnhancement == QueuedEnhancement.Astral)
+            return TrailDrawState.SpiralAstral;
+
+        if (_points.Count < shapeHintMinPoints)
+            return TrailDrawState.Default;
+
+        FillDetectScratch();
+
+        if (HintSpiralShape(_detectScratch))
+            return TrailDrawState.Spiral;
+        if (HintInfinityShape(_detectScratch))
+            return TrailDrawState.Infinity;
+
+        return TrailDrawState.Default;
+    }
+
+    bool HintInfinityShape(List<Vector3> points)
+    {
+        return AnalyzeInfinity(points, strict: false, out _, out _);
+    }
+
+    bool HintSpiralShape(List<Vector3> points)
+    {
+        return AnalyzeSpiral(points, strict: false, out _, out _, out _);
+    }
+
+    static (Color primary, Color accent, Color hdr) ColorsForState(TrailDrawState state, float alpha)
+    {
+        return state switch
+        {
+            TrailDrawState.InfinityEclipse => (
+                new Color(0.82f, 0.14f, 0.12f, alpha),
+                new Color(0.55f, 0.05f, 0.05f, alpha),
+                new Color(3.6f, 0.55f, 0.45f, 1f)),
+            TrailDrawState.SpiralAstral => (
+                new Color(0.12f, 0.28f, 0.95f, alpha),
+                new Color(0.05f, 0.12f, 0.72f, alpha),
+                new Color(0.7f, 1.5f, 4.8f, 1f)),
+            TrailDrawState.Infinity => (
+                new Color(1f, 0.72f, 0.68f, alpha),
+                new Color(0.92f, 0.45f, 0.42f, alpha),
+                new Color(2.8f, 1.7f, 1.6f, 1f)),
+            TrailDrawState.Spiral => (
+                new Color(0.62f, 0.82f, 1f, alpha),
+                new Color(0.38f, 0.58f, 0.95f, alpha),
+                new Color(1.5f, 2.2f, 3.4f, 1f)),
+            _ => (
+                new Color(1f, 1f, 1f, alpha),
+                new Color(0.88f, 0.9f, 0.95f, alpha),
+                new Color(2.2f, 2.2f, 2.4f, 1f))
+        };
     }
 
     void RecordPoint(Vector3 world)
@@ -408,6 +281,9 @@ public class StaffSpellDrawer : MonoBehaviour
             return;
 
         _points.Add(new TrailPoint { Position = world, Time = Time.time });
+
+        if (_emitting && _sparkles != null && Random.value < sparkleChance)
+            _sparkles.Emit(1);
     }
 
     void CullOldPoints()
@@ -421,32 +297,49 @@ public class StaffSpellDrawer : MonoBehaviour
             _points.RemoveRange(0, removeCount);
     }
 
-    void TryRecognizeCircle()
+    void TryRecognizeShape()
     {
-        if (_points.Count < minPoints || Time.time - _lastRecognizeTime < recognizeCooldown)
+        if (Time.time - _lastRecognizeTime < recognizeCooldown)
             return;
 
-        var positions = new List<Vector3>(_points.Count);
+        _detectScratch.Clear();
         foreach (var p in _points)
-            positions.Add(p.Position);
+            _detectScratch.Add(p.Position);
 
-        if (!TryDetectCircle(positions, out var center, out var radius, out var normal))
+        var infinityOk = _points.Count >= minInfinityPoints && TryDetectInfinity(_detectScratch, out _, out _);
+        var spiralOk = _points.Count >= minSpiralPoints && TryDetectSpiral(_detectScratch, out _, out _);
+
+        StaffSummonKind? kind = _queuedEnhancement switch
+        {
+            QueuedEnhancement.Eclipse when infinityOk => StaffSummonKind.InfinityEclipse,
+            QueuedEnhancement.Astral when spiralOk => StaffSummonKind.SpiralAstral,
+            QueuedEnhancement.None when infinityOk => StaffSummonKind.Infinity,
+            QueuedEnhancement.None when spiralOk => StaffSummonKind.Spiral,
+            _ => null
+        };
+
+        if (kind == null)
             return;
 
         PlaySuccessSound();
         StopDrawingLoop();
-        CompleteCircleSummon();
+        CompleteSummon(kind.Value);
         _points.Clear();
-        SetTrailEmitting(false);
+        SetEmitting(false);
+        ClearVisuals();
         _lastRecognizeTime = Time.time;
-        _status = _enhanced ? "Eclipse cast!" : "Circle cast!";
+        _status = kind.Value switch
+        {
+            StaffSummonKind.InfinityEclipse => "Eclipse cast!",
+            StaffSummonKind.SpiralAstral => "Astral cast!",
+            StaffSummonKind.Spiral => "Spiral cast!",
+            _ => "Infinity cast!"
+        };
         _armedUntil = 0f;
-        _enhanced = false;
-        SetTrailEmitting(false);
-        Debug.Log($"StaffSpellDrawer: circle recognized at {center}, radius {radius:F2}m", this);
+        _queuedEnhancement = QueuedEnhancement.None;
     }
 
-    void CompleteCircleSummon()
+    void CompleteSummon(StaffSummonKind kind)
     {
         if (crystalSpell == null)
         {
@@ -454,92 +347,265 @@ public class StaffSpellDrawer : MonoBehaviour
             return;
         }
 
-        crystalSpell.ActivateSummon(_enhanced);
+        crystalSpell.ActivateSummon(kind);
+        markerProjectile?.Fire(kind);
+
+        switch (kind)
+        {
+            case StaffSummonKind.InfinityEclipse:
+                eclipseCooldown?.NotifySpellUsed();
+                break;
+            case StaffSummonKind.SpiralAstral:
+                astralCooldown?.NotifySpellUsed();
+                break;
+        }
     }
 
-    bool TryDetectCircle(List<Vector3> points, out Vector3 center, out float radius, out Vector3 normal)
+    void BuildVisuals()
     {
-        center = default;
-        radius = 0f;
-        normal = Vector3.up;
+        if (penTip == null)
+            return;
 
-        if (Vector3.Distance(points[0], points[^1]) > closeDistance)
-            return false;
+        _lineMaterial = trailMaterial != null
+            ? new Material(trailMaterial)
+            : CreateFallbackMaterial();
 
-        center = Vector3.zero;
-        foreach (var p in points)
-            center += p;
-        center /= points.Count;
+        var root = new GameObject("SpellMagicLine");
+        root.transform.SetParent(penTip, false);
 
-        normal = ComputePlaneNormal(points, center);
-        if (normal.sqrMagnitude < 1e-6f)
-            return false;
-        normal.Normalize();
-
-        var sum = 0f;
-        var radii = new float[points.Count];
-        for (var i = 0; i < points.Count; i++)
-        {
-            radii[i] = Vector3.Distance(points[i], center);
-            sum += radii[i];
-        }
-
-        radius = sum / points.Count;
-        if (radius < minRadius || radius > maxRadius)
-            return false;
-
-        var err = 0f;
-        foreach (var r in radii)
-        {
-            var d = r - radius;
-            err += d * d;
-        }
-
-        err = Mathf.Sqrt(err / points.Count) / radius;
-        if (err > maxRadiusError)
-            return false;
-
-        return HasEnoughAngularCoverage(points, center, normal, minCoverageDegrees);
+        _trail = CreateTrail(root.transform);
+        _sparkles = CreateSparkles(root.transform);
+        ApplyTrailLook();
     }
 
-    static Vector3 ComputePlaneNormal(List<Vector3> points, Vector3 center)
+    TrailRenderer CreateTrail(Transform parent)
     {
-        var n = Vector3.zero;
-        for (var i = 0; i < points.Count; i++)
-        {
-            var a = points[i] - center;
-            var b = points[(i + 1) % points.Count] - center;
-            n += Vector3.Cross(a, b);
-        }
+        var go = new GameObject("MagicLine");
+        go.transform.SetParent(parent, false);
 
-        return n;
+        var trail = go.AddComponent<TrailRenderer>();
+        trail.autodestruct = false;
+        trail.emitting = false;
+        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        trail.receiveShadows = false;
+        trail.numCapVertices = 3;
+        trail.numCornerVertices = 2;
+        trail.alignment = LineAlignment.View;
+        trail.textureMode = LineTextureMode.Stretch;
+        trail.material = _lineMaterial;
+        trail.widthCurve = new AnimationCurve(
+            new Keyframe(0f, 0.55f),
+            new Keyframe(0.35f, 1f),
+            new Keyframe(1f, 0.1f));
+        return trail;
     }
 
-    static bool HasEnoughAngularCoverage(List<Vector3> points, Vector3 center, Vector3 normal, float minDegrees)
+    ParticleSystem CreateSparkles(Transform parent)
     {
-        var total = 0f;
-        var prev = ProjectToPlane(points[0] - center, normal);
-        if (prev.sqrMagnitude < 1e-6f)
-            return false;
-        prev.Normalize();
+        var go = new GameObject("MagicLineSparkles");
+        go.transform.SetParent(parent, false);
 
-        for (var i = 1; i < points.Count; i++)
-        {
-            var curr = ProjectToPlane(points[i] - center, normal);
-            if (curr.sqrMagnitude < 1e-6f)
-                continue;
-            curr.Normalize();
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
-            total += Vector3.SignedAngle(prev, curr, normal);
-            prev = curr;
-        }
+        var main = ps.main;
+        main.duration = 5f;
+        main.loop = true;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.startLifetime = 0.45f;
+        main.startSpeed = 0f;
+        main.startSize = sparkleSize;
+        main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+        main.gravityModifier = 0f;
+        main.maxParticles = sparkleMaxParticles;
+        main.playOnAwake = false;
 
-        return Mathf.Abs(total) >= minDegrees;
+        var emission = ps.emission;
+        emission.rateOverTime = 0f;
+
+        var shape = ps.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = 0.002f;
+
+        var colorOverLifetime = ps.colorOverLifetime;
+        colorOverLifetime.enabled = true;
+        var fade = new Gradient();
+        fade.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.75f, 0.9f, 1f), 1f) },
+            new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.7f, 0.15f), new GradientAlphaKey(0f, 1f) });
+        colorOverLifetime.color = fade;
+
+        var renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.material = _lineMaterial;
+        renderer.material.mainTexture = GetStarTexture();
+
+        return ps;
     }
 
-    static Vector3 ProjectToPlane(Vector3 v, Vector3 normal)
+    void ApplyTrailLook()
     {
-        return v - normal * Vector3.Dot(v, normal);
+        if (_trail == null)
+            return;
+
+        _trail.time = trailLifetime;
+        _trail.minVertexDistance = minVertexDistance;
+        _trail.widthMultiplier = lineWidth;
+        _trail.colorGradient = BuildLineGradient(_trailDrawState, trailAlpha);
+
+        if (_sparkles != null)
+        {
+            var main = _sparkles.main;
+            main.startLifetime = Mathf.Min(0.55f, trailLifetime * 0.12f);
+            main.startSize = sparkleSize;
+            main.maxParticles = sparkleMaxParticles;
+
+            var sparkleColors = ColorsForState(_trailDrawState, 1f);
+            var colorOverLifetime = _sparkles.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            var fade = new Gradient();
+            fade.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(sparkleColors.primary, 0f),
+                    new GradientColorKey(sparkleColors.accent, 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0f, 0f),
+                    new GradientAlphaKey(0.7f, 0.15f),
+                    new GradientAlphaKey(0f, 1f)
+                });
+            colorOverLifetime.color = fade;
+        }
+
+        SetMaterialTint(_trailDrawState);
+    }
+
+    static Gradient BuildLineGradient(TrailDrawState state, float alpha)
+    {
+        var (primary, accent, _) = ColorsForState(state, alpha);
+
+        var gradient = new Gradient();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(primary, 0f),
+                new GradientColorKey(Color.Lerp(primary, accent, 0.5f), 0.45f),
+                new GradientColorKey(accent, 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(0f, 0f),
+                new GradientAlphaKey(primary.a, 0.07f),
+                new GradientAlphaKey(primary.a * 0.85f, 0.55f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return gradient;
+    }
+
+    void SetMaterialTint(TrailDrawState state)
+    {
+        if (_lineMaterial == null)
+            return;
+
+        SetHdrColor(_lineMaterial, ColorsForState(state, trailAlpha).hdr);
+    }
+
+    void SetEmitting(bool active)
+    {
+        _emitting = active;
+
+        if (_trail != null)
+            _trail.emitting = active;
+
+        if (_sparkles == null)
+            return;
+
+        if (active)
+        {
+            if (!_sparkles.isPlaying)
+                _sparkles.Play();
+        }
+        else
+        {
+            _sparkles.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
+    void ClearVisuals()
+    {
+        _trail?.Clear();
+        _sparkles?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+    }
+
+    Transform FindPenTip()
+    {
+        foreach (var t in GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name is "CrystalTip" or "StaffTop")
+                return t;
+        }
+
+        return transform;
+    }
+
+    static Texture2D GetStarTexture()
+    {
+        if (_starTexture != null)
+            return _starTexture;
+
+        const int size = 32;
+        _starTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+            name = "SpellStarSparkle"
+        };
+
+        var center = (size - 1) * 0.5f;
+        var maxRadius = size * 0.44f;
+
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var dx = x - center;
+                var dy = y - center;
+                var dist = Mathf.Sqrt(dx * dx + dy * dy);
+                var angle = Mathf.Atan2(dy, dx);
+                var starRadius = maxRadius * (0.3f + 0.7f * Mathf.Abs(Mathf.Cos(angle * 2f)));
+                var alpha = 1f - Mathf.Clamp01((dist - starRadius * 0.5f) / (starRadius * 0.5f));
+                _starTexture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha * alpha));
+            }
+        }
+
+        _starTexture.Apply(false, true);
+        return _starTexture;
+    }
+
+    static void SetHdrColor(Material material, Color hdr)
+    {
+        if (material.HasProperty("_Surface"))
+            material.SetFloat("_Surface", 1f);
+        if (material.HasProperty("_Blend"))
+            material.SetFloat("_Blend", 1f);
+        if (material.HasProperty("_BaseColor"))
+            material.SetColor("_BaseColor", hdr);
+        else if (material.HasProperty("_Color"))
+            material.SetColor("_Color", hdr);
+    }
+
+    static Material CreateFallbackMaterial()
+    {
+        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+            ?? Shader.Find("Sprites/Default");
+        var mat = new Material(shader);
+        SetHdrColor(mat, new Color(1.6f, 2.2f, 3f, 1f));
+        return mat;
     }
 
     void EnsureDrawingAudio()
@@ -627,4 +693,258 @@ public class StaffSpellDrawer : MonoBehaviour
 
         _drawingFadeRoutine = null;
     }
+
+    bool TryDetectInfinity(List<Vector3> points, out Vector3 center, out Vector3 normal)
+    {
+        return AnalyzeInfinity(points, strict: true, out center, out normal);
+    }
+
+    bool AnalyzeInfinity(List<Vector3> points, bool strict, out Vector3 center, out Vector3 normal)
+    {
+        center = default;
+        normal = Vector3.up;
+
+        var minPoints = strict ? minInfinityPoints : shapeHintMinPoints + 4;
+        if (points.Count < minPoints)
+            return false;
+
+        if (Vector3.Distance(points[0], points[^1]) > closeDistance)
+            return false;
+
+        center = Vector3.zero;
+        foreach (var p in points)
+            center += p;
+        center /= points.Count;
+
+        normal = ComputePlaneNormal(points, center);
+        if (normal.sqrMagnitude < 1e-6f)
+            return false;
+        normal.Normalize();
+
+        BuildPlaneBasis(normal, out var axisU, out var axisV);
+        var projected = new Vector2[points.Count];
+        var radii = new float[points.Count];
+        var maxRadius = 0f;
+        var minRadius = float.MaxValue;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var local = points[i] - center;
+            projected[i] = new Vector2(Vector3.Dot(local, axisU), Vector3.Dot(local, axisV));
+            radii[i] = projected[i].magnitude;
+            maxRadius = Mathf.Max(maxRadius, radii[i]);
+            minRadius = Mathf.Min(minRadius, radii[i]);
+        }
+
+        if (maxRadius < minInfinityLobeRadius * (strict ? 1f : 0.65f)
+            || maxRadius > maxInfinityLobeRadius * (strict ? 1f : 1.15f))
+            return false;
+
+        var centerCrossRatio = minRadius / Mathf.Max(maxRadius, 1e-4f);
+        var crossThreshold = strict ? maxCenterCrossRatio : maxCenterCrossRatio * 1.25f;
+        if (centerCrossRatio > crossThreshold)
+            return false;
+
+        var meanRadius = 0f;
+        foreach (var r in radii)
+            meanRadius += r;
+        meanRadius /= points.Count;
+
+        var variance = 0f;
+        foreach (var r in radii)
+        {
+            var d = r - meanRadius;
+            variance += d * d;
+        }
+
+        var uniformity = Mathf.Sqrt(variance / points.Count) / Mathf.Max(meanRadius, 1e-4f);
+        if (uniformity < (strict ? maxCircleLikeUniformity : maxCircleLikeUniformity * 0.75f))
+            return false;
+
+        var sweep = Mathf.Abs(ComputeTotalPlanarSweep(projected));
+        var minSweep = strict ? minInfinitySweepDegrees : minInfinitySweepDegrees * 0.72f;
+        var maxSweep = strict ? maxInfinitySweepDegrees : maxInfinitySweepDegrees * 1.08f;
+        if (sweep < minSweep || sweep > maxSweep)
+            return false;
+
+        var peaks = CountRadiusPeaks(radii);
+        var minPeaks = strict ? minInfinityLobePeaks : minInfinityLobePeaks - 1;
+        if (peaks < minPeaks)
+            return false;
+
+        return true;
+    }
+
+    static float ComputeTotalPlanarSweep(Vector2[] points)
+    {
+        if (points.Length < 2)
+            return 0f;
+
+        var total = 0f;
+        var prev = Mathf.Atan2(points[0].y, points[0].x);
+        for (var i = 1; i < points.Length; i++)
+        {
+            var curr = Mathf.Atan2(points[i].y, points[i].x);
+            total += Mathf.DeltaAngle(prev * Mathf.Rad2Deg, curr * Mathf.Rad2Deg);
+            prev = curr;
+        }
+
+        return total;
+    }
+
+    static int CountRadiusPeaks(float[] radii)
+    {
+        if (radii.Length < 5)
+            return 0;
+
+        var maxRadius = 0f;
+        foreach (var r in radii)
+            maxRadius = Mathf.Max(maxRadius, r);
+
+        var threshold = maxRadius * 0.55f;
+        var peaks = 0;
+        for (var i = 2; i < radii.Length - 2; i++)
+        {
+            if (radii[i] < threshold)
+                continue;
+
+            if (radii[i] >= radii[i - 1] && radii[i] >= radii[i + 1]
+                && radii[i] >= radii[i - 2] && radii[i] >= radii[i + 2])
+                peaks++;
+        }
+
+        return peaks;
+    }
+
+    bool TryDetectSpiral(List<Vector3> points, out Vector3 center, out Vector3 normal)
+    {
+        return AnalyzeSpiral(points, strict: true, out center, out normal, out _);
+    }
+
+    bool AnalyzeSpiral(List<Vector3> points, bool strict, out Vector3 center, out Vector3 normal, out float turns)
+    {
+        center = default;
+        normal = Vector3.up;
+        turns = 0f;
+
+        var minPoints = strict ? minSpiralPoints : shapeHintMinPoints;
+        if (points.Count < minPoints)
+            return false;
+
+        var openDistance = Vector3.Distance(points[0], points[^1]);
+        if (openDistance <= closeDistance)
+            return false;
+
+        center = Vector3.zero;
+        foreach (var p in points)
+            center += p;
+        center /= points.Count;
+
+        normal = ComputePlaneNormal(points, center);
+        if (normal.sqrMagnitude < 1e-6f)
+            return false;
+        normal.Normalize();
+
+        BuildPlaneBasis(normal, out var axisU, out var axisV);
+        var projected = new Vector2[points.Count];
+        for (var i = 0; i < points.Count; i++)
+        {
+            var local = points[i] - center;
+            projected[i] = new Vector2(Vector3.Dot(local, axisU), Vector3.Dot(local, axisV));
+        }
+
+        turns = ComputeSpiralTurns(projected);
+        var minTurns = strict ? minSpiralTurns : minSpiralTurns * 0.72f;
+        var maxTurns = strict ? maxSpiralTurns : maxSpiralTurns * 1.05f;
+        if (turns < minTurns || turns > maxTurns)
+            return false;
+
+        var sampleCount = Mathf.Max(2, points.Count / 7);
+        var startRadius = AveragePlanarRadius(projected, 0, sampleCount);
+        var endRadius = AveragePlanarRadius(projected, points.Count - sampleCount, sampleCount);
+        if (startRadius < minSpiralOuterRadius * 0.65f || startRadius > maxSpiralOuterRadius * 1.1f)
+            return false;
+
+        var shrink = (startRadius - endRadius) / Mathf.Max(startRadius, 1e-4f);
+        var minShrink = strict ? minSpiralShrink : minSpiralShrink * 0.55f;
+        if (startRadius <= endRadius * 1.08f || shrink < minShrink)
+            return false;
+
+        if (!RadiusTrendsInward(projected, sampleCount))
+            return false;
+
+        return true;
+    }
+
+    static float ComputeSpiralTurns(Vector2[] points)
+    {
+        if (points.Length < 3)
+            return 0f;
+
+        var total = 0f;
+        var prev = Mathf.Atan2(points[0].y, points[0].x);
+        for (var i = 1; i < points.Length; i++)
+        {
+            var curr = Mathf.Atan2(points[i].y, points[i].x);
+            total += Mathf.DeltaAngle(prev * Mathf.Rad2Deg, curr * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            prev = curr;
+        }
+
+        return Mathf.Abs(total) / (Mathf.PI * 2f);
+    }
+
+    static float AveragePlanarRadius(Vector2[] points, int start, int count)
+    {
+        var end = Mathf.Min(start + count, points.Length);
+        var sum = 0f;
+        for (var i = start; i < end; i++)
+            sum += points[i].magnitude;
+        return sum / Mathf.Max(end - start, 1);
+    }
+
+    static bool RadiusTrendsInward(Vector2[] points, int sampleCount)
+    {
+        var bucketCount = 4;
+        var bucketSize = points.Length / bucketCount;
+        if (bucketSize < 2)
+            return true;
+
+        var previous = AveragePlanarRadius(points, 0, bucketSize);
+        var decreases = 0;
+        for (var bucket = 1; bucket < bucketCount; bucket++)
+        {
+            var start = bucket * bucketSize;
+            if (start >= points.Length)
+                break;
+
+            var radius = AveragePlanarRadius(points, start, bucketSize);
+            if (radius < previous * 0.98f)
+                decreases++;
+            previous = radius;
+        }
+
+        return decreases >= bucketCount - 2;
+    }
+
+    static void BuildPlaneBasis(Vector3 normal, out Vector3 axisU, out Vector3 axisV)
+    {
+        axisU = Vector3.Cross(normal, Vector3.up);
+        if (axisU.sqrMagnitude < 1e-4f)
+            axisU = Vector3.Cross(normal, Vector3.right);
+        axisU.Normalize();
+        axisV = Vector3.Cross(normal, axisU);
+    }
+
+    static Vector3 ComputePlaneNormal(List<Vector3> points, Vector3 center)
+    {
+        var n = Vector3.zero;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var a = points[i] - center;
+            var b = points[(i + 1) % points.Count] - center;
+            n += Vector3.Cross(a, b);
+        }
+
+        return n;
+    }
+
 }

@@ -31,7 +31,7 @@ public class StaffPokeBeam : MonoBehaviour
     [SerializeField] float hitSkinOffset = 0.03f;
     [SerializeField] float coreWidth = 0.009f;
     [SerializeField] float haloWidth = 0.018f;
-    [SerializeField] float connectFadeDuration = 0.08f;
+    [SerializeField] float connectFadeDuration = 0.03f;
     [SerializeField] int jagSegments = 12;
     [SerializeField] float jagAmount = 0.04f;
     [SerializeField] float wobbleSpeed = 42f;
@@ -201,49 +201,59 @@ public class StaffPokeBeam : MonoBehaviour
             return;
 
         forward.Normalize();
-        var rayOrigin = penTip.position + forward * rayStartOffset;
-        var boltHit = GetBoltHit(rayOrigin, forward, maxBeamLength - rayStartOffset);
+        var tipOrigin = penTip.position;
+        var boltHit = GetBoltHit(tipOrigin, forward, maxBeamLength);
+        ResolveVisualBolt(tipOrigin, forward, boltHit, out var visualOrigin, out var visualLength);
+
         PlayFireSound();
         lightningPostFx ??= StaffLightningPostFX.Instance;
         lightningPostFx?.PulseLightning();
-        StartCoroutine(LightningBoltRoutine(rayOrigin, forward, boltHit));
+        StartCoroutine(LightningBoltRoutine(visualOrigin, forward, visualLength, boltHit));
 #if UNITY_EDITOR
         Debug.Log(
-            $"StaffPokeBeam: lightning {boltHit.length:F2}m{(boltHit.didHit ? " (hit)" : "")} (peak {peakForwardSpeed:F1} m/s)",
+            $"StaffPokeBeam: lightning {visualLength:F2}m{(boltHit.didHit ? " (hit)" : "")} (peak {peakForwardSpeed:F1} m/s)",
             this);
 #endif
+    }
+
+    void ResolveVisualBolt(Vector3 tipOrigin, Vector3 forward, BoltHitInfo boltHit,
+        out Vector3 visualOrigin, out float visualLength)
+    {
+        if (boltHit.didHit && boltHit.length <= rayStartOffset + hitSkinOffset)
+        {
+            visualOrigin = tipOrigin;
+            visualLength = Mathf.Max(boltHit.length - hitSkinOffset, 0.05f);
+            return;
+        }
+
+        visualOrigin = tipOrigin + forward * rayStartOffset;
+        if (boltHit.didHit)
+        {
+            visualLength = Mathf.Max(boltHit.length - rayStartOffset - hitSkinOffset, 0.05f);
+            return;
+        }
+
+        visualLength = Mathf.Max(maxBeamLength - rayStartOffset, 0.05f);
     }
 
     BoltHitInfo GetBoltHit(Vector3 origin, Vector3 direction, float maxLength)
     {
         direction.Normalize();
-        var rayOrigin = origin;
-        var traveled = 0f;
-        const float skipEpsilon = 0.03f;
+        var hits = Physics.RaycastAll(origin, direction, maxLength, hitMask, QueryTriggerInteraction.Ignore);
+        System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
-        while (traveled < maxLength)
+        foreach (var hit in hits)
         {
-            var remaining = maxLength - traveled;
-            if (!Physics.Raycast(rayOrigin, direction, out var hit, remaining, hitMask, QueryTriggerInteraction.Ignore))
-                break;
+            if (IsIgnoredCollider(hit.collider.transform))
+                continue;
 
-            if (!IsIgnoredCollider(hit.collider.transform))
+            var length = Mathf.Clamp(hit.distance - hitSkinOffset, 0.05f, maxLength);
+            return new BoltHitInfo
             {
-                var length = Mathf.Clamp(traveled + hit.distance - hitSkinOffset, 0.05f, maxLength);
-                return new BoltHitInfo
-                {
-                    length = length,
-                    hitPoint = origin + direction * length,
-                    didHit = true
-                };
-            }
-
-            var step = hit.distance + skipEpsilon;
-            if (step <= 1e-4f)
-                break;
-
-            traveled += step;
-            rayOrigin += direction * step;
+                length = length,
+                hitPoint = hit.point,
+                didHit = true
+            };
         }
 
         return new BoltHitInfo
@@ -271,12 +281,12 @@ public class StaffPokeBeam : MonoBehaviour
         return false;
     }
 
-    IEnumerator LightningBoltRoutine(Vector3 origin, Vector3 direction, BoltHitInfo boltHit)
+    IEnumerator LightningBoltRoutine(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit)
     {
         _activeBoltCount++;
         try
         {
-            yield return LightningBoltRoutineInternal(origin, direction, boltHit);
+            yield return LightningBoltRoutineInternal(origin, direction, length, boltHit);
         }
         finally
         {
@@ -284,9 +294,8 @@ public class StaffPokeBeam : MonoBehaviour
         }
     }
 
-    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, BoltHitInfo boltHit)
+    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit)
     {
-        var length = boltHit.length;
         direction.Normalize();
         var right = Vector3.Cross(direction, Vector3.up);
         if (right.sqrMagnitude < 1e-4f)
@@ -306,13 +315,14 @@ public class StaffPokeBeam : MonoBehaviour
         core.sharedMaterial = _coreBoltMat;
         halo.sharedMaterial = _haloBoltMat;
 
-        SpawnTipFlash(origin - direction * rayStartOffset, direction);
+        SpawnTipFlash(penTip != null ? penTip.position : origin, direction);
 
         var headDistance = 0f;
         var travelDone = false;
         var hitSoundPlayed = false;
         var fadeElapsed = 0f;
         var wobblePhase = Random.Range(0f, 100f);
+        var previousHead = 0f;
 
         while (true)
         {
@@ -326,13 +336,15 @@ public class StaffPokeBeam : MonoBehaviour
                 {
                     headDistance = length;
                     travelDone = true;
-                    if (boltHit.didHit && !hitSoundPlayed)
-                    {
-                        PlayHitSound(boltHit.hitPoint, length);
-                        hitSoundPlayed = true;
-                    }
                 }
 
+                if (boltHit.didHit && !hitSoundPlayed && previousHead < length && headDistance >= length)
+                {
+                    PlayHitSound(boltHit.hitPoint, length);
+                    hitSoundPlayed = true;
+                }
+
+                previousHead = headDistance;
                 UpdateBoltLine(core, path, headDistance, coreWidth, coreColor, 1f);
                 UpdateBoltLine(halo, path, headDistance, haloWidth, haloColor, 1f);
                 yield return null;

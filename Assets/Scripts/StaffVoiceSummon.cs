@@ -11,8 +11,9 @@ using UnityEngine;
 /// <summary>
 /// Voice workflow:
 /// "Unveil" arms drawing (crystal stays dim).
-/// "eclipse of the seven skies" while drawing queues stage 3.
-/// Circle completion applies crystal light + ding (stage 3 only).
+/// "eclipse of the seven skies" while drawing an infinity symbol queues eclipse.
+/// "astral implosion" while drawing a spiral queues astral.
+/// Shape completion applies crystal light + ding (enhanced only).
 /// </summary>
 public class StaffVoiceSummon : MonoBehaviour
 {
@@ -20,14 +21,20 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] AppVoiceExperience voiceExperience;
     [SerializeField] WitConfiguration witConfiguration;
     [SerializeField] StaffSpellDrawer spellDrawer;
+    [SerializeField] StaffGloveGemCooldown eclipseCooldown;
+    [SerializeField] StaffGloveGemCooldown astralCooldown;
 
     [Header("Unveil (arm drawing — no crystal glow yet)")]
     [SerializeField] string armIntents = "unveil";
     [SerializeField] string armKeywords = "unveil";
 
-    [Header("Eclipse of the seven skies (say while drawing)")]
-    [SerializeField] string enhanceIntents = "eclipse_of_the_seven_skies,eclipse";
-    [SerializeField] string enhanceKeywords = "eclipse of the seven skies,eclipse,seven skies";
+    [Header("Eclipse of the seven skies (say while drawing ∞)")]
+    [SerializeField] string eclipseIntents = "eclipse_of_the_seven_skies,eclipse";
+    [SerializeField] string eclipseKeywords = "eclipse of the seven skies,eclipse,seven skies";
+
+    [Header("Astral / Astro implosion (say while drawing a spiral)")]
+    [SerializeField] string astralIntents = "astroimplosion,astro_implosion,astral_implosion,astral";
+    [SerializeField] string astralKeywords = "astro implosion,astroimplosion,astral implosion,astral,astro";
 
     [SerializeField] float drawWindowSeconds = 8f;
     [SerializeField] bool listenContinuously = true;
@@ -38,6 +45,7 @@ public class StaffVoiceSummon : MonoBehaviour
     [Header("Testing without voice")]
     [SerializeField] bool allowLeftControllerXTest = true;
     [SerializeField] bool allowLeftControllerYTest = true;
+    [SerializeField] bool allowRightControllerYTest = true;
 
     string _status = "Voice not ready";
     string _lastHeard = "";
@@ -45,12 +53,15 @@ public class StaffVoiceSummon : MonoBehaviour
     string _lastVoiceAction = "—";
     float _reactivateAt;
     float _lastArmTime = -999f;
-    float _lastEnhanceTime = -999f;
+    float _lastEclipseTime = -999f;
+    float _lastAstralTime = -999f;
     Coroutine _bootCoroutine;
     string[] _armIntentList;
     string[] _armKeywordList;
-    string[] _enhanceIntentList;
-    string[] _enhanceKeywordList;
+    string[] _eclipseIntentList;
+    string[] _eclipseKeywordList;
+    string[] _astralIntentList;
+    string[] _astralKeywordList;
 
     public string MicStatusLine => $"Voice: {_status}";
     public string LastHeardDisplay => string.IsNullOrEmpty(_lastHeard) ? "—" : _lastHeard;
@@ -69,10 +80,23 @@ public class StaffVoiceSummon : MonoBehaviour
         if (spellDrawer == null)
             spellDrawer = GetComponent<StaffSpellDrawer>();
 
+        if (eclipseCooldown == null || astralCooldown == null)
+        {
+            foreach (var cooldown in GetComponents<StaffGloveGemCooldown>())
+            {
+                if (cooldown.Hand == OVRPlugin.Hand.HandRight)
+                    eclipseCooldown = cooldown;
+                else if (cooldown.Hand == OVRPlugin.Hand.HandLeft)
+                    astralCooldown = cooldown;
+            }
+        }
+
         _armIntentList = SplitTokens(armIntents);
         _armKeywordList = SplitTokens(armKeywords);
-        _enhanceIntentList = SplitTokens(enhanceIntents);
-        _enhanceKeywordList = SplitTokens(enhanceKeywords);
+        _eclipseIntentList = SplitTokens(eclipseIntents);
+        _eclipseKeywordList = SplitTokens(eclipseKeywords);
+        _astralIntentList = SplitTokens(astralIntents);
+        _astralKeywordList = SplitTokens(astralKeywords);
     }
 
     void Start()
@@ -176,7 +200,13 @@ public class StaffVoiceSummon : MonoBehaviour
         if (allowLeftControllerYTest
             && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.LTouch))
         {
-            TriggerEnhance("Left Y test");
+            TriggerEclipse("Left Y test");
+        }
+
+        if (allowRightControllerYTest
+            && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.RTouch))
+        {
+            TriggerAstral("Right Y test");
         }
     }
 
@@ -302,9 +332,19 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         }
 
-        if (MatchesAnyIntent(intent, _enhanceIntentList))
-            TriggerEnhance($"Intent \"{intent}\"");
-        else if (!string.IsNullOrEmpty(intent))
+        if (MatchesAnyIntent(intent, _eclipseIntentList))
+        {
+            TriggerEclipse($"Intent \"{intent}\"");
+            return;
+        }
+
+        if (MatchesAnyIntent(intent, _astralIntentList))
+        {
+            TriggerAstral($"Intent \"{intent}\"");
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(intent))
             _lastVoiceAction = $"Intent ignored: {intent}";
     }
 
@@ -321,8 +361,14 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         }
 
-        if (ContainsAnyKeyword(text, _enhanceKeywordList))
-            TriggerEnhance($"Heard \"{_lastHeard}\"");
+        if (ContainsAnyKeyword(text, _eclipseKeywordList))
+        {
+            TriggerEclipse($"Heard \"{_lastHeard}\"");
+            return;
+        }
+
+        if (ContainsAnyKeyword(text, _astralKeywordList))
+            TriggerAstral($"Heard \"{_lastHeard}\"");
     }
 
     static string[] SplitTokens(string csv)
@@ -386,7 +432,7 @@ public class StaffVoiceSummon : MonoBehaviour
         Debug.Log($"StaffVoiceSummon: {reason} — draw window open for {drawWindowSeconds}s", this);
     }
 
-    void TriggerEnhance(string reason)
+    void TriggerEclipse(string reason)
     {
         if (spellDrawer == null || !spellDrawer.IsDrawingArmed)
         {
@@ -395,13 +441,44 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         }
 
-        if (Time.time - _lastEnhanceTime < 0.75f)
+        if (eclipseCooldown != null && !eclipseCooldown.IsReady)
+        {
+            _status = "Eclipse cooling down";
+            _lastVoiceAction = $"Eclipse blocked ({eclipseCooldown.CooldownRemaining:F1}s)";
             return;
-        _lastEnhanceTime = Time.time;
+        }
 
-        spellDrawer.SetEnhanced(true);
+        if (Time.time - _lastEclipseTime < 0.75f)
+            return;
+        _lastEclipseTime = Time.time;
+
+        spellDrawer.SetEclipseQueued();
         _status = "Eclipse queued";
         _lastVoiceAction = $"Eclipse OK ({reason})";
-        Debug.Log($"StaffVoiceSummon: {reason} — eclipse queued for circle end", this);
+    }
+
+    void TriggerAstral(string reason)
+    {
+        if (spellDrawer == null || !spellDrawer.IsDrawingArmed)
+        {
+            _status = "Say Unveil first";
+            _lastVoiceAction = "Astral blocked (not drawing)";
+            return;
+        }
+
+        if (astralCooldown != null && !astralCooldown.IsReady)
+        {
+            _status = "Astral cooling down";
+            _lastVoiceAction = $"Astral blocked ({astralCooldown.CooldownRemaining:F1}s)";
+            return;
+        }
+
+        if (Time.time - _lastAstralTime < 0.75f)
+            return;
+        _lastAstralTime = Time.time;
+
+        spellDrawer.SetAstralQueued();
+        _status = "Astral queued";
+        _lastVoiceAction = $"Astral OK ({reason})";
     }
 }

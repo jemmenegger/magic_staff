@@ -14,7 +14,6 @@ public class StaffInputDebug : MonoBehaviour
 
     StaffVoiceSummon _voice;
     StaffSpellDrawer _spell;
-    StaffPokeBeam _poke;
     StaffPoseDriver _poseDriver;
     string _lastButtonFlash = "";
     float _buttonFlashUntil;
@@ -23,12 +22,14 @@ public class StaffInputDebug : MonoBehaviour
     const string GuideHeader =
         "<b>SPELL FLOW</b>\n" +
         "1. Say <b>Unveil</b> → draw window (crystal stays dim)\n" +
-        "2. Draw a circle\n" +
-        "3. While drawing: say <b>eclipse of the seven skies</b> (optional)\n" +
-        "4. Finish circle → crystal glows stage 2 or 3\n" +
-        "   Ding only if you said eclipse during the draw\n\n" +
+        "2. Draw <b>∞</b> (ends must meet) or <b>spiral</b> (open, ~3 turns inward)\n" +
+        "3. While drawing:\n" +
+        "   • ∞ + <b>eclipse of the seven skies</b> (10s cd, right gem)\n" +
+        "   • spiral + <b>astro/astral implosion</b> (10s cd, left gem)\n" +
+        "4. Finish shape → crystal glow + projectile\n" +
+        "   Ding + enhanced marker if phrase was queued\n\n" +
         "<b>CONTROLLERS</b>\n" +
-        "Left X → test Unveil  |  Left Y → test Eclipse\n" +
+        "Left X → Unveil  |  Left Y → Eclipse  |  Right Y → Astral\n" +
         "Poke forward-back → lightning beam\n\n" +
         "<b>LIVE</b>";
 
@@ -36,7 +37,6 @@ public class StaffInputDebug : MonoBehaviour
     {
         _voice = GetComponent<StaffVoiceSummon>();
         _spell = GetComponent<StaffSpellDrawer>();
-        _poke = GetComponent<StaffPokeBeam>();
         _poseDriver = GetComponent<StaffPoseDriver>();
 
         if (guideText == null)
@@ -64,6 +64,8 @@ public class StaffInputDebug : MonoBehaviour
             FlashButton("Left X → Unveil");
         if (OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.LTouch))
             FlashButton("Left Y → Eclipse");
+        if (OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.RTouch))
+            FlashButton("Right Y → Astral");
         if (OVRInput.GetDown(OVRInput.Button.One, OVRInput.Controller.RTouch))
             FlashButton("RTouch A");
         if (OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch))
@@ -99,7 +101,9 @@ public class StaffInputDebug : MonoBehaviour
         var draw = _spell != null
             ? (_spell.IsDrawingArmed ? "armed" : "off")
             : "—";
-        var enhanced = _spell != null && _spell.IsEnhanced ? "yes" : "no";
+        var enhanced = _spell != null
+            ? (_spell.IsEclipseQueued ? "eclipse" : _spell.IsAstralQueued ? "astral" : "no")
+            : "—";
 
         var buttonLine = Time.time < _buttonFlashUntil ? _lastButtonFlash : "—";
 
