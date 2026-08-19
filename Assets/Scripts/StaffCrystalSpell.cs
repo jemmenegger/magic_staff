@@ -12,6 +12,19 @@ public class StaffCrystalSpell : MonoBehaviour
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
+    static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+    static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+    static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
+    static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
+
+    struct MaterialPropertySnapshot
+    {
+        public Color BaseColor;
+        public Color EmissionColor;
+        public Texture BaseMap;
+        public Texture EmissionMap;
+        public float Smoothness;
+    }
 
     struct CrystalMaterialSlot
     {
@@ -21,14 +34,26 @@ public class StaffCrystalSpell : MonoBehaviour
         public Color IdleBase;
         public Color IdleEmission;
         public float TintWeight;
+        public bool IsOuterShell;
+        public MaterialPropertySnapshot IdleOuterSnapshot;
+        public bool HasIdleOuterSnapshot;
     }
 
     [Header("Crystal")]
     [SerializeField] Renderer crystalInnerRenderer;
     [SerializeField] Renderer crystalOuterRenderer;
-    [SerializeField] float outerTintWeight = 0.28f;
+    [SerializeField] float outerTintWeight = 1f;
     [SerializeField] Light crystalLight;
     [SerializeField] Transform effectAnchor;
+
+    [Header("Outer shell materials")]
+    [Tooltip("Blue outer look for infinity / spiral / astral summons.")]
+    [SerializeField] Material outerBluePreset;
+    [Tooltip("Red outer look for eclipse summons.")]
+    [SerializeField] Material outerRedPreset;
+    [SerializeField] bool blendOuterShellMaterials = true;
+    [Tooltip("When the outer albedo texture swaps during a fade (0–1 along the transition).")]
+    [SerializeField] float outerTextureSwapAt = 0.42f;
 
     [Header("Stage 1 — idle (very dim)")]
     [SerializeField] float idleLightIntensity = 0.003f;
@@ -77,8 +102,8 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] Color circleEmission = new(0.45f, 0.22f, 0.18f, 1f);
 
     [Header("Stage 3 — eclipse (absolute colors if tint mode off)")]
-    [SerializeField] Color eclipseLightColor = new(1f, 0.38f, 0.14f, 1f);
-    [SerializeField] float eclipseLightIntensity = 0.12f;
+    [SerializeField] Color eclipseLightColor = new(1f, 0.24f, 0.08f, 1f);
+    [SerializeField] float eclipseLightIntensity = 0.26f;
     [SerializeField] Color eclipseBaseColor = new(0.95f, 0.45f, 0.18f, 1f);
     [SerializeField] Color eclipseEmission = new(36f, 6.5f, 2.2f, 1f);
 
@@ -89,8 +114,8 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] Color spiralEmission = new(0.22f, 0.55f, 0.38f, 1f);
 
     [Header("Spiral + astral (absolute colors if tint mode off)")]
-    [SerializeField] Color astralLightColor = new(0.85f, 0.45f, 1f, 1f);
-    [SerializeField] float astralLightIntensity = 0.12f;
+    [SerializeField] Color astralLightColor = new(0.22f, 0.48f, 1f, 1f);
+    [SerializeField] float astralLightIntensity = 0.28f;
     [SerializeField] Color astralBaseColor = new(0.62f, 0.22f, 0.95f, 1f);
     [SerializeField] Color astralEmission = new(7f, 12f, 36f, 1f);
 
@@ -109,12 +134,19 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] float holdSeconds = 8f;
     [SerializeField] float fadeOutSeconds = 0.85f;
 
+    [Header("Failed summon")]
+    [SerializeField] int cancelFlickerCount = 4;
+    [SerializeField] float cancelFlickerUpSeconds = 0.06f;
+    [SerializeField] float cancelFlickerDownSeconds = 0.09f;
+    [SerializeField] float cancelFlickerIntensityScale = 5f;
+
     Color _idleLightColor;
     readonly List<CrystalMaterialSlot> _crystalSlots = new();
     AudioSource _audio;
     Coroutine _activeRoutine;
     Coroutine _burstRoutine;
     Coroutine _previewRoutine;
+    Coroutine _cancelRoutine;
     string _status = "Stage 1 (dim)";
 
     public string DiagnosticLines => $"Crystal: {_status}";
@@ -203,7 +235,10 @@ public class StaffCrystalSpell : MonoBehaviour
             {
                 Renderer = renderer,
                 MaterialIndex = i,
-                TintWeight = tintWeight
+                TintWeight = tintWeight,
+                IsOuterShell = tintWeight < 0.999f
+                    || renderer == crystalOuterRenderer
+                    || ContainsIgnoreCase(renderer.gameObject.name, "OuterCrystal")
             });
         }
     }
@@ -254,6 +289,12 @@ public class StaffCrystalSpell : MonoBehaviour
 
             slot.IdleBase = ReadMaterialColor(slot.RuntimeMaterial, BaseColorId, Color.white);
             slot.IdleEmission = ReadMaterialColor(slot.RuntimeMaterial, EmissionColorId, Color.black);
+            if (slot.IsOuterShell)
+            {
+                slot.IdleOuterSnapshot = CaptureMaterialSnapshot(slot.RuntimeMaterial);
+                slot.HasIdleOuterSnapshot = true;
+            }
+
             _crystalSlots[i] = slot;
         }
 
@@ -291,8 +332,13 @@ public class StaffCrystalSpell : MonoBehaviour
             if (slot.RuntimeMaterial == null)
                 continue;
 
-            SetMaterialColor(slot.RuntimeMaterial, BaseColorId, slot.IdleBase);
-            SetMaterialColor(slot.RuntimeMaterial, EmissionColorId, slot.IdleEmission * idleEmissionScale);
+            if (slot.IsOuterShell && slot.HasIdleOuterSnapshot)
+                ApplyMaterialSnapshot(slot.RuntimeMaterial, slot.IdleOuterSnapshot, idleEmissionScale);
+            else
+            {
+                SetMaterialColor(slot.RuntimeMaterial, BaseColorId, slot.IdleBase);
+                SetMaterialColor(slot.RuntimeMaterial, EmissionColorId, slot.IdleEmission * idleEmissionScale);
+            }
         }
 
         if (crystalLight != null)
@@ -433,6 +479,53 @@ public class StaffCrystalSpell : MonoBehaviour
         ApplyStage1Idle();
     }
 
+    /// <summary>Shape/voice mismatch or draw window expired with a queued phrase.</summary>
+    public void NotifySpellCancelled()
+    {
+        if (_previewRoutine != null)
+        {
+            StopCoroutine(_previewRoutine);
+            _previewRoutine = null;
+        }
+
+        if (_activeRoutine != null)
+            return;
+
+        if (_cancelRoutine != null)
+            StopCoroutine(_cancelRoutine);
+
+        _cancelRoutine = StartCoroutine(CancelFlickerRoutine());
+    }
+
+    IEnumerator CancelFlickerRoutine()
+    {
+        _status = "Spell fizzled";
+        ApplyStage1Idle();
+
+        if (crystalLight == null)
+        {
+            _cancelRoutine = null;
+            yield break;
+        }
+
+        var peakIntensity = Mathf.Max(idleLightIntensity * cancelFlickerIntensityScale, idleLightIntensity + 0.02f);
+        for (var i = 0; i < cancelFlickerCount; i++)
+        {
+            crystalLight.color = _idleLightColor;
+            crystalLight.intensity = peakIntensity;
+            yield return new WaitForSeconds(cancelFlickerUpSeconds);
+
+            crystalLight.intensity = idleLightIntensity;
+            yield return new WaitForSeconds(cancelFlickerDownSeconds);
+        }
+
+        crystalLight.color = _idleLightColor;
+        crystalLight.intensity = idleLightIntensity;
+        ApplyStage1Idle();
+        _status = "Stage 1 (dim)";
+        _cancelRoutine = null;
+    }
+
     void QueuePreviewTint(StaffSummonKind kind)
     {
         if (!previewTintWhileQueued || _activeRoutine != null)
@@ -521,16 +614,34 @@ public class StaffCrystalSpell : MonoBehaviour
         out Color targetLightColor,
         out float targetLightIntensity)
     {
-        GetSlotTargets(kind, tintStrength, 0, out _, out var primaryEmission);
-        targetLightColor = LightColorFromEmission(primaryEmission);
+        tintStrength = Mathf.Clamp01(tintStrength);
+        var enhanced = kind is StaffSummonKind.InfinityEclipse or StaffSummonKind.SpiralAstral;
 
+        if (enhanced)
+        {
+            var spellColor = kind == StaffSummonKind.InfinityEclipse ? eclipseLightColor : astralLightColor;
+            var spellIntensity = kind == StaffSummonKind.InfinityEclipse ? eclipseLightIntensity : astralLightIntensity;
+            targetLightColor = Color.Lerp(_idleLightColor, spellColor, tintStrength);
+            targetLightIntensity = Mathf.Lerp(idleLightIntensity, spellIntensity, tintStrength);
+            return;
+        }
+
+        targetLightColor = kind switch
+        {
+            StaffSummonKind.Spiral => spiralLightColor,
+            _ => circleLightColor
+        };
         targetLightIntensity = kind switch
         {
-            StaffSummonKind.InfinityEclipse => eclipseLightIntensity,
             StaffSummonKind.Spiral => spiralLightIntensity,
-            StaffSummonKind.SpiralAstral => astralLightIntensity,
             _ => circleLightIntensity
         };
+
+        if (tintStrength < 0.999f)
+        {
+            targetLightColor = Color.Lerp(_idleLightColor, targetLightColor, tintStrength);
+            targetLightIntensity = Mathf.Lerp(idleLightIntensity, targetLightIntensity, tintStrength);
+        }
     }
 
     void GetSlotTargets(
@@ -736,6 +847,10 @@ public class StaffCrystalSpell : MonoBehaviour
         var startEmissions = new Color[slotCount];
         var targetBases = new Color[slotCount];
         var targetEmissions = new Color[slotCount];
+        var outerStartSnapshots = new MaterialPropertySnapshot[slotCount];
+        var outerTargetSnapshots = new MaterialPropertySnapshot[slotCount];
+        var outerBlendStrengths = new float[slotCount];
+        var useOuterBlend = TryGetOuterPreset(kind, out var outerPreset);
 
         for (var i = 0; i < slotCount; i++)
         {
@@ -747,6 +862,15 @@ public class StaffCrystalSpell : MonoBehaviour
                 ? ReadMaterialColor(slot.RuntimeMaterial, EmissionColorId, slot.IdleEmission)
                 : slot.IdleEmission;
             GetSlotTargets(kind, tintStrength, i, out targetBases[i], out targetEmissions[i]);
+
+            if (useOuterBlend && slot.IsOuterShell && outerPreset != null)
+            {
+                outerStartSnapshots[i] = slot.RuntimeMaterial != null
+                    ? CaptureMaterialSnapshot(slot.RuntimeMaterial)
+                    : slot.IdleOuterSnapshot;
+                outerTargetSnapshots[i] = CaptureMaterialSnapshot(outerPreset);
+                outerBlendStrengths[i] = Mathf.Clamp01(tintStrength * slot.TintWeight);
+            }
         }
 
         var startLightColor = crystalLight != null ? crystalLight.color : lightColor;
@@ -764,6 +888,17 @@ public class StaffCrystalSpell : MonoBehaviour
                 var slot = _crystalSlots[i];
                 if (slot.RuntimeMaterial == null)
                     continue;
+
+                if (useOuterBlend && slot.IsOuterShell && outerBlendStrengths[i] > 0f)
+                {
+                    LerpMaterialSnapshot(
+                        slot.RuntimeMaterial,
+                        outerStartSnapshots[i],
+                        outerTargetSnapshots[i],
+                        t,
+                        outerBlendStrengths[i]);
+                    continue;
+                }
 
                 SetMaterialColor(slot.RuntimeMaterial, BaseColorId, Color.Lerp(startBases[i], targetBases[i], t));
                 SetMaterialColor(slot.RuntimeMaterial, EmissionColorId, Color.Lerp(startEmissions[i], targetEmissions[i], t));
@@ -789,6 +924,9 @@ public class StaffCrystalSpell : MonoBehaviour
         var slotCount = _crystalSlots.Count;
         var startBases = new Color[slotCount];
         var startEmissions = new Color[slotCount];
+        var outerStartSnapshots = new MaterialPropertySnapshot[slotCount];
+        var outerTargetSnapshots = new MaterialPropertySnapshot[slotCount];
+        var outerBlendStrengths = new float[slotCount];
 
         for (var i = 0; i < slotCount; i++)
         {
@@ -799,6 +937,15 @@ public class StaffCrystalSpell : MonoBehaviour
             startEmissions[i] = slot.RuntimeMaterial != null
                 ? ReadMaterialColor(slot.RuntimeMaterial, EmissionColorId, slot.IdleEmission)
                 : slot.IdleEmission;
+
+            if (slot.IsOuterShell && slot.HasIdleOuterSnapshot)
+            {
+                outerStartSnapshots[i] = slot.RuntimeMaterial != null
+                    ? CaptureMaterialSnapshot(slot.RuntimeMaterial)
+                    : slot.IdleOuterSnapshot;
+                outerTargetSnapshots[i] = slot.IdleOuterSnapshot;
+                outerBlendStrengths[i] = 1f;
+            }
         }
 
         var startLightColor = crystalLight != null ? crystalLight.color : _idleLightColor;
@@ -816,6 +963,18 @@ public class StaffCrystalSpell : MonoBehaviour
                 var slot = _crystalSlots[i];
                 if (slot.RuntimeMaterial == null)
                     continue;
+
+                if (slot.IsOuterShell && outerBlendStrengths[i] > 0f)
+                {
+                    LerpMaterialSnapshot(
+                        slot.RuntimeMaterial,
+                        outerStartSnapshots[i],
+                        outerTargetSnapshots[i],
+                        t,
+                        outerBlendStrengths[i],
+                        idleEmissionScale);
+                    continue;
+                }
 
                 SetMaterialColor(slot.RuntimeMaterial, BaseColorId, Color.Lerp(startBases[i], slot.IdleBase, t));
                 SetMaterialColor(
@@ -838,11 +997,25 @@ public class StaffCrystalSpell : MonoBehaviour
 
     void ApplyKindVisual(StaffSummonKind kind, float tintStrength, Color lightColor, float lightIntensity)
     {
+        TryGetOuterPreset(kind, out var outerPreset);
+
         for (var i = 0; i < _crystalSlots.Count; i++)
         {
             var slot = _crystalSlots[i];
             if (slot.RuntimeMaterial == null)
                 continue;
+
+            if (outerPreset != null && slot.IsOuterShell)
+            {
+                var strength = Mathf.Clamp01(tintStrength * slot.TintWeight);
+                LerpMaterialSnapshot(
+                    slot.RuntimeMaterial,
+                    slot.IdleOuterSnapshot,
+                    CaptureMaterialSnapshot(outerPreset),
+                    1f,
+                    strength);
+                continue;
+            }
 
             GetSlotTargets(kind, tintStrength, i, out var baseColor, out var emission);
             SetMaterialColor(slot.RuntimeMaterial, BaseColorId, baseColor);
@@ -854,6 +1027,109 @@ public class StaffCrystalSpell : MonoBehaviour
             crystalLight.color = lightColor;
             crystalLight.intensity = lightIntensity;
         }
+    }
+
+    bool TryGetOuterPreset(StaffSummonKind kind, out Material preset)
+    {
+        if (!blendOuterShellMaterials)
+        {
+            preset = null;
+            return false;
+        }
+
+        preset = kind == StaffSummonKind.InfinityEclipse ? outerRedPreset : outerBluePreset;
+        return preset != null;
+    }
+
+    static MaterialPropertySnapshot CaptureMaterialSnapshot(Material material)
+    {
+        var snapshot = new MaterialPropertySnapshot
+        {
+            BaseColor = ReadMaterialColor(material, BaseColorId, Color.white),
+            EmissionColor = ReadMaterialColor(material, EmissionColorId, Color.black),
+            Smoothness = material != null && material.HasProperty(SmoothnessId)
+                ? material.GetFloat(SmoothnessId)
+                : 0.5f
+        };
+
+        if (material == null)
+            return snapshot;
+
+        if (material.HasProperty(BaseMapId))
+            snapshot.BaseMap = material.GetTexture(BaseMapId);
+        else if (material.HasProperty(MainTexId))
+            snapshot.BaseMap = material.GetTexture(MainTexId);
+
+        if (material.HasProperty(EmissionMapId))
+            snapshot.EmissionMap = material.GetTexture(EmissionMapId);
+
+        return snapshot;
+    }
+
+    void LerpMaterialSnapshot(
+        Material material,
+        MaterialPropertySnapshot from,
+        MaterialPropertySnapshot to,
+        float t,
+        float strength,
+        float emissionScale = 1f)
+    {
+        if (material == null)
+            return;
+
+        strength = Mathf.Clamp01(strength);
+        var blend = Mathf.Clamp01(t * strength);
+        var baseColor = Color.Lerp(from.BaseColor, to.BaseColor, blend);
+        var emission = Color.Lerp(from.EmissionColor, to.EmissionColor, blend) * emissionScale;
+
+        SetMaterialColor(material, BaseColorId, baseColor);
+        SetMaterialColor(material, EmissionColorId, emission);
+
+        if (material.HasProperty(SmoothnessId))
+            material.SetFloat(SmoothnessId, Mathf.Lerp(from.Smoothness, to.Smoothness, blend));
+
+        var swapAt = Mathf.Clamp01(outerTextureSwapAt);
+        var useTargetMaps = blend >= swapAt;
+
+        var baseMap = useTargetMaps ? to.BaseMap ?? from.BaseMap : from.BaseMap ?? to.BaseMap;
+        if (baseMap != null)
+        {
+            if (material.HasProperty(BaseMapId))
+                material.SetTexture(BaseMapId, baseMap);
+            if (material.HasProperty(MainTexId))
+                material.SetTexture(MainTexId, baseMap);
+        }
+
+        var emissionMap = useTargetMaps ? to.EmissionMap ?? from.EmissionMap : from.EmissionMap ?? to.EmissionMap;
+        if (emissionMap != null && material.HasProperty(EmissionMapId))
+            material.SetTexture(EmissionMapId, emissionMap);
+
+        EnableEmission(material);
+    }
+
+    void ApplyMaterialSnapshot(Material material, MaterialPropertySnapshot snapshot, float emissionScale)
+    {
+        if (material == null)
+            return;
+
+        SetMaterialColor(material, BaseColorId, snapshot.BaseColor);
+        SetMaterialColor(material, EmissionColorId, snapshot.EmissionColor * emissionScale);
+
+        if (material.HasProperty(SmoothnessId))
+            material.SetFloat(SmoothnessId, snapshot.Smoothness);
+
+        if (snapshot.BaseMap != null)
+        {
+            if (material.HasProperty(BaseMapId))
+                material.SetTexture(BaseMapId, snapshot.BaseMap);
+            if (material.HasProperty(MainTexId))
+                material.SetTexture(MainTexId, snapshot.BaseMap);
+        }
+
+        if (snapshot.EmissionMap != null && material.HasProperty(EmissionMapId))
+            material.SetTexture(EmissionMapId, snapshot.EmissionMap);
+
+        EnableEmission(material);
     }
 
     static void SetMaterialColor(Material material, int propertyId, Color color)

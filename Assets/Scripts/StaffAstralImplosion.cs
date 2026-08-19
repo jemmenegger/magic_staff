@@ -43,7 +43,7 @@ public class StaffAstralImplosion : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip outerSpaceClip;
-    [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.52f;
+    [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.88f;
     [SerializeField] float outerSpaceFadeInSeconds = 1.1f;
     [SerializeField] float outerSpaceFadeOutSeconds = 1.35f;
     [SerializeField] float outerSpaceMinDistance = 2f;

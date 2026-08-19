@@ -27,6 +27,10 @@ public class SpiderGoalSpit : MonoBehaviour
     [SerializeField] float minArcHeight = 0.35f;
     [SerializeField] Color spitColor = new(0.48f, 0.96f, 0.82f, 0.72f);
     [SerializeField] float crystalEmissionBoost = 2.1f;
+    [Tooltip("Scale spit size with the spider's world scale (small spiders shoot smaller crystals).")]
+    [SerializeField] bool scaleProjectileWithSpider = true;
+    [SerializeField] float smallSpiderScaleThreshold = 0.92f;
+    [SerializeField] float largeSpiderScaleThreshold = 1.15f;
 
     [Header("Audio")]
     [SerializeField] AudioClip[] spitClips;
@@ -73,6 +77,29 @@ public class SpiderGoalSpit : MonoBehaviour
         _idleWiggle = GetComponent<SpiderIdleBoneWiggle>();
         EnsureSpitOrigin();
         PreloadSpitClips();
+        ApplySpiderScaleToSpit();
+    }
+
+    void ApplySpiderScaleToSpit()
+    {
+        if (!scaleProjectileWithSpider)
+            return;
+
+        var scale = Mathf.Max(transform.lossyScale.x, transform.lossyScale.y, transform.lossyScale.z);
+
+        if (scale < smallSpiderScaleThreshold)
+        {
+            spitRadius *= scale;
+            minArcHeight *= scale;
+            return;
+        }
+
+        if (scale <= largeSpiderScaleThreshold)
+            return;
+
+        spitRadius *= scale;
+        minArcHeight *= scale;
+        spitSpeed /= Mathf.Sqrt(scale);
     }
 
     void OnDestroy()

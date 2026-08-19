@@ -21,7 +21,7 @@ public class StaffSpellDrawer : MonoBehaviour
     [Header("Magic line")]
     [SerializeField] float trailLifetime = 4.5f;
     [SerializeField] float minVertexDistance = 0.002f;
-    [SerializeField] float lineWidth = 0.0045f;
+    [SerializeField] float lineWidth = 0.025f;
     [SerializeField] Material trailMaterial;
     [SerializeField] float trailAlpha = 0.38f;
     [SerializeField] bool requireVoiceArm = true;
@@ -86,8 +86,10 @@ public class StaffSpellDrawer : MonoBehaviour
     [Header("Audio")]
     [SerializeField] AudioClip drawingLoopClip;
     [SerializeField] AudioClip successClip;
+    [SerializeField] AudioClip cancelClip;
     [SerializeField] float drawingVolume = 0.15f;
     [SerializeField] float successVolume = 0.3f;
+    [SerializeField] float cancelVolume = 0.85f;
     [SerializeField] float drawingFadeSeconds = 0.35f;
 
     readonly List<TrailPoint> _points = new();
@@ -172,6 +174,7 @@ public class StaffSpellDrawer : MonoBehaviour
         _trailDrawState = TrailDrawState.InfinityEclipse;
         _status = "Eclipse heard — finish ∞!";
         crystalSpell?.NotifyEclipseQueued();
+        eclipseCooldown?.NotifySpellQueued();
         ApplyTrailLook();
     }
 
@@ -187,6 +190,7 @@ public class StaffSpellDrawer : MonoBehaviour
         _trailDrawState = TrailDrawState.SpiralAstral;
         _status = "Astral heard — finish spiral!";
         crystalSpell?.NotifyAstralQueued();
+        astralCooldown?.NotifySpellQueued();
         ApplyTrailLook();
     }
 
@@ -197,10 +201,15 @@ public class StaffSpellDrawer : MonoBehaviour
 
         if (requireVoiceArm && !IsDrawingArmed)
         {
+            var hadQueuedEnhancement = _queuedEnhancement != QueuedEnhancement.None;
+            if (hadQueuedEnhancement)
+                CancelFailedSummon("Draw window ended");
+
             StopDrawingLoop();
             _status = "Say \"Unveil\"";
             SetEmitting(false);
-            crystalSpell?.NotifyDrawingDisarmed();
+            if (!hadQueuedEnhancement)
+                crystalSpell?.NotifyDrawingDisarmed();
             SpellDrawSlowMotion.SetActive(false);
             return;
         }
@@ -320,17 +329,26 @@ public class StaffSpellDrawer : MonoBehaviour
         var infinityOk = _points.Count >= minInfinityPoints && TryDetectInfinity(_detectScratch, out _, out _);
         var spiralOk = _points.Count >= minSpiralPoints && TryDetectSpiral(_detectScratch, out _, out _);
 
-        StaffSummonKind? kind = _queuedEnhancement switch
+        if (!infinityOk && !spiralOk)
+            return;
+
+        if (infinityOk && spiralOk)
         {
-            QueuedEnhancement.Eclipse when infinityOk => StaffSummonKind.InfinityEclipse,
-            QueuedEnhancement.Astral when spiralOk => StaffSummonKind.SpiralAstral,
-            QueuedEnhancement.None when infinityOk => StaffSummonKind.Infinity,
-            QueuedEnhancement.None when spiralOk => StaffSummonKind.Spiral,
-            _ => null
-        };
+            CancelFailedSummon("Ambiguous shape");
+            return;
+        }
+
+        StaffSummonKind? kind = null;
+        if (infinityOk && _queuedEnhancement == QueuedEnhancement.Eclipse)
+            kind = StaffSummonKind.InfinityEclipse;
+        else if (spiralOk && _queuedEnhancement == QueuedEnhancement.Astral)
+            kind = StaffSummonKind.SpiralAstral;
 
         if (kind == null)
+        {
+            CancelFailedSummon(infinityOk ? "∞ without eclipse phrase" : "Spiral without astral phrase");
             return;
+        }
 
         PlaySuccessSound();
         StopDrawingLoop();
@@ -343,12 +361,31 @@ public class StaffSpellDrawer : MonoBehaviour
         {
             StaffSummonKind.InfinityEclipse => "Eclipse cast!",
             StaffSummonKind.SpiralAstral => "Astral cast!",
-            StaffSummonKind.Spiral => "Spiral cast!",
-            _ => "Infinity cast!"
+            _ => "Spell cast!"
         };
         _armedUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.None;
         SpellDrawSlowMotion.SetActive(false);
+    }
+
+    void CancelFailedSummon(string reason)
+    {
+        PlayCancelSound();
+        StopDrawingLoop();
+        crystalSpell?.NotifySpellCancelled();
+        _points.Clear();
+        SetEmitting(false);
+        ClearVisuals();
+        _lastRecognizeTime = Time.time;
+        _status = "Spell fizzled";
+        _armedUntil = 0f;
+        _queuedEnhancement = QueuedEnhancement.None;
+        _trailDrawState = TrailDrawState.Default;
+        ApplyTrailLook();
+        SpellDrawSlowMotion.SetActive(false);
+#if UNITY_EDITOR
+        Debug.Log($"StaffSpellDrawer: summon cancelled — {reason}", this);
+#endif
     }
 
     void CompleteSummon(StaffSummonKind kind)
@@ -405,15 +442,12 @@ public class StaffSpellDrawer : MonoBehaviour
         trail.emitting = false;
         trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         trail.receiveShadows = false;
-        trail.numCapVertices = 3;
-        trail.numCornerVertices = 2;
+        trail.numCapVertices = 4;
+        trail.numCornerVertices = 4;
         trail.alignment = LineAlignment.View;
         trail.textureMode = LineTextureMode.Stretch;
         trail.material = _lineMaterial;
-        trail.widthCurve = new AnimationCurve(
-            new Keyframe(0f, 0.55f),
-            new Keyframe(0.35f, 1f),
-            new Keyframe(1f, 0.1f));
+        trail.widthCurve = AnimationCurve.Constant(0f, 1f, 1f);
         trail.time = trailLifetime;
         trail.minVertexDistance = minVertexDistance;
         return trail;
@@ -670,6 +704,15 @@ public class StaffSpellDrawer : MonoBehaviour
 
         EnsureDrawingAudio();
         _drawingAudio.PlayOneShot(successClip, successVolume);
+    }
+
+    void PlayCancelSound()
+    {
+        if (cancelClip == null)
+            return;
+
+        EnsureDrawingAudio();
+        _drawingAudio.PlayOneShot(cancelClip, cancelVolume);
     }
 
     IEnumerator FadeDrawingLoop(float targetVolume, bool stopSource = false)

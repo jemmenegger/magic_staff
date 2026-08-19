@@ -29,7 +29,9 @@ public class StaffMarkerProjectile : MonoBehaviour
     [SerializeField] float maxHapticFrequency = 0.95f;
     [SerializeField] float hapticRampExponent = 2.6f;
     [SerializeField] float releaseHapticAmplitude = 1f;
-    [SerializeField] float releaseHapticDuration = 0.07f;
+    [SerializeField] float releaseHapticDuration = 0.12f;
+    [SerializeField] float castConfirmHapticAmplitude = 0.5f;
+    [SerializeField] float castConfirmHapticDuration = 0.05f;
 
     [Header("Projectile")]
     [SerializeField] float speed = 10f;
@@ -52,6 +54,7 @@ public class StaffMarkerProjectile : MonoBehaviour
     AudioSource _chargeAudio;
     Coroutine _fireRoutine;
     Coroutine _releaseHapticRoutine;
+    Coroutine _castConfirmHapticRoutine;
 
     void OnDisable()
     {
@@ -99,6 +102,7 @@ public class StaffMarkerProjectile : MonoBehaviour
         }
 
         _fireRoutine = StartCoroutine(FireRoutine(kind));
+        PulseCastConfirmHaptic();
     }
 
     IEnumerator FireRoutine(StaffSummonKind kind)
@@ -198,6 +202,22 @@ public class StaffMarkerProjectile : MonoBehaviour
         StopChargeHaptics();
     }
 
+    void PulseCastConfirmHaptic()
+    {
+        if (_castConfirmHapticRoutine != null)
+            StopCoroutine(_castConfirmHapticRoutine);
+
+        _castConfirmHapticRoutine = StartCoroutine(CastConfirmHapticRoutine());
+    }
+
+    IEnumerator CastConfirmHapticRoutine()
+    {
+        SetRightHaptic(maxHapticFrequency * 0.75f, castConfirmHapticAmplitude);
+        yield return new WaitForSeconds(castConfirmHapticDuration);
+        OVRInput.SetControllerVibration(0f, 0f, ChargeController);
+        _castConfirmHapticRoutine = null;
+    }
+
     void PulseReleaseHaptic()
     {
         if (_releaseHapticRoutine != null)
@@ -228,6 +248,12 @@ public class StaffMarkerProjectile : MonoBehaviour
         {
             StopCoroutine(_releaseHapticRoutine);
             _releaseHapticRoutine = null;
+        }
+
+        if (_castConfirmHapticRoutine != null)
+        {
+            StopCoroutine(_castConfirmHapticRoutine);
+            _castConfirmHapticRoutine = null;
         }
 
         OVRInput.SetControllerVibration(0f, 0f, ChargeController);

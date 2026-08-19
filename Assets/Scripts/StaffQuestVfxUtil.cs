@@ -63,6 +63,30 @@ public static class StaffQuestVfxUtil
         return mat;
     }
 
+    /// <summary>Solid HDR line for LineRenderer bolts (thick core, no soft-edge lightning shader).</summary>
+    public static Material CreateSolidBoltLineMaterial(Color hdrColor, Material template = null)
+    {
+        Material mat;
+        if (template != null)
+        {
+            mat = new Material(template);
+        }
+        else
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                ?? Shader.Find("Sprites/Default");
+            mat = new Material(shader);
+            EnsureTransparentParticleMaterial(mat);
+        }
+
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", hdrColor);
+        else if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", hdrColor);
+
+        return mat;
+    }
+
     public static Material CloneSoftDotMaterial()
     {
         var template = GetSoftDotMaterialTemplate();

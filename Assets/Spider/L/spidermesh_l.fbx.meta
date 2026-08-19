@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: 8353c0d03d603e049871e588972df973
+guid: 343b7e90a8566ab408ebdc4d3387e9ba
 ModelImporter:
   serializedVersion: 24501
   internalIDToNameTable: []
@@ -7,28 +7,28 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: Material.001
-    second: {fileID: 2100000, guid: 1464eea9bab503b49b46da760c7b9f95, type: 2}
+      name: Material.004
+    second: {fileID: 2100000, guid: 80966b2e2c7c81e49b0f1fc90489e9f8, type: 2}
   - first:
       type: UnityEngine:Texture2D
       assembly: UnityEngine.CoreModule
       name: base_color
-    second: {fileID: 2800000, guid: 462aea9a0ef23eb4db3e41504d3ce2c1, type: 3}
+    second: {fileID: 2800000, guid: 534a90116ee00114d887239c5a38d6b5, type: 3}
   - first:
       type: UnityEngine:Texture2D
       assembly: UnityEngine.CoreModule
       name: normal
-    second: {fileID: 2800000, guid: b33cab3f7e617c44b8adf30efa692727, type: 3}
+    second: {fileID: 2800000, guid: 504f62cdcb81e6c4e95f55d4cca37db3, type: 3}
   - first:
       type: UnityEngine:Texture2D
       assembly: UnityEngine.CoreModule
       name: texture_0_metallic
-    second: {fileID: 2800000, guid: 387a5009a49302248867b5036abecdf5, type: 3}
+    second: {fileID: 2800000, guid: 750e3fb3bce04794f84fa55670d2c106, type: 3}
   - first:
       type: UnityEngine:Texture2D
       assembly: UnityEngine.CoreModule
       name: texture_0_roughness
-    second: {fileID: 2800000, guid: a9b520abc2070604c9afdf1843e77c81, type: 3}
+    second: {fileID: 2800000, guid: daee0224baf871c4ca8a0c18c9732e24, type: 3}
   materials:
     materialImportMode: 2
     materialName: 0

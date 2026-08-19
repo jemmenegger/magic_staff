@@ -25,7 +25,7 @@ public class StaffPokeBeam : MonoBehaviour
     [SerializeField] float pokeCooldown = 0.55f;
 
     [Header("Lightning")]
-    [SerializeField] float maxBeamLength = 40f;
+    [SerializeField] float maxBeamLength = 60f;
     [SerializeField] float rayStartOffset = 0.15f;
     [SerializeField] float boltTravelSpeed = 110f;
     [SerializeField] float hitSkinOffset = 0.03f;
@@ -356,7 +356,7 @@ public class StaffPokeBeam : MonoBehaviour
                 if (boltHit.didHit && !hitSoundPlayed && previousHead < length && headDistance >= length)
                 {
                     PlayHitSound(boltHit.hitPoint, length);
-                    TryKillSpider(boltHit.hitCollider, boltHit.hitPoint);
+                    TryDamageSpider(boltHit.hitCollider, boltHit.hitPoint);
                     hitSoundPlayed = true;
                 }
 
@@ -384,20 +384,12 @@ public class StaffPokeBeam : MonoBehaviour
     {
         if (_coreBoltMat == null)
         {
-            _coreBoltMat = StaffQuestVfxUtil.CreateLightningBoltMaterial(
-                new Color(2f, 3.2f, 4.5f, 1f),
-                intensity: 3.1f,
-                edgeSoftness: 0.26f,
-                template: beamMaterial);
+            _coreBoltMat = StaffQuestVfxUtil.CreateSolidBoltLineMaterial(new Color(2f, 3.2f, 4.5f, 1f));
         }
 
         if (_haloBoltMat == null)
         {
-            _haloBoltMat = StaffQuestVfxUtil.CreateLightningBoltMaterial(
-                new Color(0.7f, 1.2f, 2f, 0.55f),
-                intensity: 2.2f,
-                edgeSoftness: 0.5f,
-                template: beamMaterial);
+            _haloBoltMat = StaffQuestVfxUtil.CreateSolidBoltLineMaterial(new Color(0.7f, 1.2f, 2f, 0.35f));
         }
 
         if (_tipFlashMat == null)
@@ -487,13 +479,13 @@ public class StaffPokeBeam : MonoBehaviour
         Destroy(go, clip.length + 0.15f);
     }
 
-    static void TryKillSpider(Collider hitCollider, Vector3 hitPoint)
+    static void TryDamageSpider(Collider hitCollider, Vector3 hitPoint)
     {
         if (hitCollider == null)
             return;
 
         var spider = hitCollider.GetComponentInParent<SpiderEnemy>();
-        spider?.DieFromLightning(hitPoint);
+        spider?.TakeBeamDamage(hitPoint);
     }
 
     void EnsureFireAudio()

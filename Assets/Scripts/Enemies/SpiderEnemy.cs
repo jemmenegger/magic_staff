@@ -6,12 +6,25 @@ public class SpiderEnemy : MonoBehaviour
 {
     [SerializeField] Transform puffOrigin;
     [SerializeField] Material smokeMaterial;
+    [Header("Health")]
+    [SerializeField] int maxHealth = 1;
+
+    [Header("Hit feedback")]
+    [SerializeField] AudioClip[] hitClips;
+    [SerializeField] float hitVolume = 0.95f;
+    [SerializeField] float hitMinDistance = 1f;
+    [SerializeField] float hitMaxDistance = 22f;
+    [SerializeField] float audioVolumeScale = 1f;
+    [SerializeField] bool spawnHitSmoke = true;
+
+    [Header("Death")]
     [SerializeField] AudioClip[] squishClips;
     [SerializeField] float squishVolume = 1.05f;
     [SerializeField] float squishMinDistance = 1f;
     [SerializeField] float squishMaxDistance = 24f;
     [SerializeField] float hideDelay = 0.06f;
     [SerializeField] float puffLifetime = 1.65f;
+    [SerializeField] float deathPuffScale = 1f;
 
     [Header("Floor splash")]
     [SerializeField] Color floorSplashColor = new(0.48f, 0.96f, 0.82f, 0.52f);
@@ -21,27 +34,53 @@ public class SpiderEnemy : MonoBehaviour
     static Material _smokeMaterialTemplate;
 
     bool _dead;
+    int _health;
     EnemySpawner _spawner;
+    int _spawnWaveIndex = -1;
 
     public bool IsDead => _dead;
+    public int CurrentHealth => _health;
+    public int MaxHealth => Mathf.Max(1, maxHealth);
 
-    public void BindSpawner(EnemySpawner spawner)
+    public void BindSpawner(EnemySpawner spawner, int waveIndex = -1)
     {
         _spawner = spawner;
+        _spawnWaveIndex = waveIndex;
     }
 
     void Awake()
     {
-        PreloadSquishClips();
+        _health = MaxHealth;
+        PreloadClips(hitClips);
+        PreloadClips(squishClips);
     }
 
+    /// <summary>Normal staff poke/lightning beam — respects health (big spiders need multiple hits).</summary>
+    public void TakeBeamDamage(Vector3 hitPoint)
+    {
+        if (_dead)
+            return;
+
+        _health--;
+        if (_health <= 0)
+        {
+            DieFromLightning(hitPoint);
+            return;
+        }
+
+        PlayHitSound(hitPoint);
+        if (spawnHitSmoke)
+            SpawnHitSmoke(hitPoint);
+    }
+
+    /// <summary>Eclipse sky strike and other finishers — always instant kill.</summary>
     public void DieFromLightning(Vector3 hitPoint)
     {
         if (_dead)
             return;
 
         _dead = true;
-        _spawner?.NotifyEnemyKilled(this);
+        _spawner?.NotifyEnemyKilled(this, _spawnWaveIndex >= 0 ? _spawnWaveIndex : 0);
         StartCoroutine(DeathRoutine(hitPoint));
     }
 
@@ -49,7 +88,9 @@ public class SpiderEnemy : MonoBehaviour
     {
         var origin = GetPuffPosition(hitPoint);
         PlaySquishSound(origin);
-        SpiderDeathFloorSplash.Spawn(origin, floorSplashColor, floorSplashRadius, floorSplashLifetime);
+        var splashAnchor = transform.position;
+        splashAnchor.y = origin.y;
+        SpiderDeathFloorSplash.Spawn(splashAnchor, floorSplashColor, floorSplashRadius, floorSplashLifetime);
 
         if (hideDelay > 0f)
             yield return new WaitForSeconds(hideDelay);
@@ -64,6 +105,27 @@ public class SpiderEnemy : MonoBehaviour
             Destroy(puffRoot);
 
         Destroy(gameObject);
+    }
+
+    float GetFeedbackScale()
+    {
+        if (deathPuffScale > 0f)
+            return deathPuffScale;
+
+        var scale = transform.lossyScale;
+        return Mathf.Clamp(Mathf.Max(scale.x, scale.y, scale.z), 1f, 6f);
+    }
+
+    void SpawnHitSmoke(Vector3 position)
+    {
+        var root = new GameObject("SpiderHitPuff");
+        root.transform.position = position;
+        CreateSmokeFogPuff(root.transform, GetFeedbackScale(), lightHit: true);
+
+        foreach (var ps in root.GetComponentsInChildren<ParticleSystem>())
+            ps.Play(true);
+
+        Destroy(root, 1.05f);
     }
 
     Vector3 GetPuffPosition(Vector3 hitPoint)
@@ -101,41 +163,61 @@ public class SpiderEnemy : MonoBehaviour
     {
         var root = new GameObject("SpiderDeathPuff");
         root.transform.position = position;
-        CreateSmokeFogPuff(root.transform);
+        CreateSmokeFogPuff(root.transform, GetFeedbackScale(), lightHit: false);
         return root;
     }
 
-    void CreateSmokeFogPuff(Transform parent)
+    void CreateSmokeFogPuff(Transform parent, float feedbackScale, bool lightHit)
     {
-        var go = new GameObject("SmokeFog");
+        var scale = Mathf.Max(feedbackScale, 0.25f);
+        var puffScale = lightHit ? scale * 0.34f : scale;
+
+        var go = new GameObject(lightHit ? "HitSmoke" : "SmokeFog");
         go.transform.SetParent(parent, false);
 
         var ps = go.AddComponent<ParticleSystem>();
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
         var main = ps.main;
-        main.duration = 0.45f;
+        main.duration = lightHit ? 0.28f : 0.45f;
         main.loop = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(1.15f, 1.95f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.28f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.72f, 1.28f);
+        main.startLifetime = lightHit
+            ? new ParticleSystem.MinMaxCurve(0.55f, 0.95f)
+            : new ParticleSystem.MinMaxCurve(1.15f, 1.95f);
+        main.startSpeed = lightHit
+            ? new ParticleSystem.MinMaxCurve(0.04f, 0.16f)
+            : new ParticleSystem.MinMaxCurve(0.05f, 0.28f);
+        main.startSize = lightHit
+            ? new ParticleSystem.MinMaxCurve(0.34f * puffScale, 0.62f * puffScale)
+            : new ParticleSystem.MinMaxCurve(0.72f * puffScale, 1.28f * puffScale);
         main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
         main.gravityModifier = -0.02f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 42;
+        main.maxParticles = lightHit ? 20 : Mathf.RoundToInt(42f * puffScale);
         main.playOnAwake = false;
 
         var emission = ps.emission;
         emission.rateOverTime = 0f;
-        emission.SetBursts(new[]
+        if (lightHit)
         {
-            new ParticleSystem.Burst(0f, 28),
-            new ParticleSystem.Burst(0.1f, 14)
-        });
+            emission.SetBursts(new[]
+            {
+                new ParticleSystem.Burst(0f, Mathf.Max(6, Mathf.RoundToInt(10f * puffScale))),
+                new ParticleSystem.Burst(0.08f, Mathf.Max(3, Mathf.RoundToInt(5f * puffScale)))
+            });
+        }
+        else
+        {
+            emission.SetBursts(new[]
+            {
+                new ParticleSystem.Burst(0f, Mathf.Max(18, Mathf.RoundToInt(28f * puffScale))),
+                new ParticleSystem.Burst(0.1f, Mathf.Max(10, Mathf.RoundToInt(14f * puffScale)))
+            });
+        }
 
         var shape = ps.shape;
         shape.shapeType = ParticleSystemShapeType.Hemisphere;
-        shape.radius = 0.48f;
+        shape.radius = (lightHit ? 0.26f : 0.48f) * puffScale;
         shape.arc = 360f;
         shape.randomDirectionAmount = 0.35f;
         shape.sphericalDirectionAmount = 0.25f;
@@ -212,28 +294,28 @@ public class SpiderEnemy : MonoBehaviour
         return new Material(_smokeMaterialTemplate);
     }
 
-    void PreloadSquishClips()
+    static void PreloadClips(AudioClip[] clips)
     {
-        if (squishClips == null)
+        if (clips == null)
             return;
 
-        for (var i = 0; i < squishClips.Length; i++)
+        for (var i = 0; i < clips.Length; i++)
         {
-            var clip = squishClips[i];
+            var clip = clips[i];
             if (clip != null && clip.loadState != AudioDataLoadState.Loaded)
                 clip.LoadAudioData();
         }
     }
 
-    AudioClip PickRandomSquishClip()
+    static AudioClip PickRandomClip(AudioClip[] clips)
     {
-        if (squishClips == null || squishClips.Length == 0)
+        if (clips == null || clips.Length == 0)
             return null;
 
-        var start = Random.Range(0, squishClips.Length);
-        for (var i = 0; i < squishClips.Length; i++)
+        var start = Random.Range(0, clips.Length);
+        for (var i = 0; i < clips.Length; i++)
         {
-            var clip = squishClips[(start + i) % squishClips.Length];
+            var clip = clips[(start + i) % clips.Length];
             if (clip != null)
                 return clip;
         }
@@ -241,26 +323,56 @@ public class SpiderEnemy : MonoBehaviour
         return null;
     }
 
+    void PlayHitSound(Vector3 position)
+    {
+        PlaySpatialClip(
+            PickRandomClip(hitClips),
+            position,
+            hitVolume * audioVolumeScale,
+            hitMinDistance,
+            hitMaxDistance,
+            Random.Range(0.94f, 1.06f),
+            "SpiderHitSfx");
+    }
+
     void PlaySquishSound(Vector3 position)
     {
-        var clip = PickRandomSquishClip();
+        PlaySpatialClip(
+            PickRandomClip(squishClips),
+            position,
+            squishVolume * audioVolumeScale,
+            squishMinDistance,
+            squishMaxDistance,
+            Random.Range(0.92f, 1.08f),
+            "SpiderSquishSfx");
+    }
+
+    static void PlaySpatialClip(
+        AudioClip clip,
+        Vector3 position,
+        float volume,
+        float minDistance,
+        float maxDistance,
+        float pitch,
+        string objectName)
+    {
         if (clip == null)
             return;
 
         if (clip.loadState != AudioDataLoadState.Loaded)
             clip.LoadAudioData();
 
-        var go = new GameObject("SpiderSquishSfx");
+        var go = new GameObject(objectName);
         go.transform.position = position;
 
         var source = go.AddComponent<AudioSource>();
         source.clip = clip;
-        source.volume = squishVolume;
-        source.pitch = Random.Range(0.92f, 1.08f);
+        source.volume = volume;
+        source.pitch = pitch;
         source.spatialBlend = 1f;
         source.rolloffMode = AudioRolloffMode.Linear;
-        source.minDistance = squishMinDistance;
-        source.maxDistance = squishMaxDistance;
+        source.minDistance = minDistance;
+        source.maxDistance = maxDistance;
         source.dopplerLevel = 0f;
         source.playOnAwake = false;
         source.Play();

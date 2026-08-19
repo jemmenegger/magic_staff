@@ -24,12 +24,16 @@ public class SpiderDeathFloorSplash : MonoBehaviour
         public float AlphaScale;
     }
 
+    const float SurfaceOffset = 0.004f;
+
     public static void Spawn(Vector3 origin, Color color, float stainRadius, float lifetime)
     {
         if (!TryGetFloorPoint(origin, out var point, out var normal))
         {
-            point = origin;
-            point.y = 0f;
+            point = new Vector3(origin.x, origin.y, origin.z);
+            if (!TrySampleTerrainHeight(origin, out point))
+                point.y = origin.y;
+
             normal = Vector3.up;
         }
 
@@ -40,16 +44,110 @@ public class SpiderDeathFloorSplash : MonoBehaviour
 
     static bool TryGetFloorPoint(Vector3 origin, out Vector3 point, out Vector3 normal)
     {
-        var rayOrigin = origin + Vector3.up * 2f;
-        if (Physics.Raycast(rayOrigin, Vector3.down, out var hit, 5f, ~0, QueryTriggerInteraction.Ignore))
+        point = default;
+        normal = Vector3.up;
+
+        var rayOrigin = origin + Vector3.up * 8f;
+        const float maxDistance = 24f;
+        var hits = Physics.RaycastAll(rayOrigin, Vector3.down, maxDistance, ~0, QueryTriggerInteraction.Ignore);
+        if (hits.Length == 0)
+            return false;
+
+        System.Array.Sort(hits, static (a, b) => a.point.y.CompareTo(b.point.y));
+
+        RaycastHit? terrainHit = null;
+        for (var i = 0; i < hits.Length; i++)
         {
-            point = hit.point;
-            normal = hit.normal.sqrMagnitude > 1e-6f ? hit.normal : Vector3.up;
+            if (hits[i].collider is TerrainCollider)
+            {
+                terrainHit = hits[i];
+                break;
+            }
+        }
+
+        var chosen = terrainHit ?? hits[0];
+        point = chosen.point;
+        normal = chosen.normal.sqrMagnitude > 1e-6f ? chosen.normal : Vector3.up;
+
+        if (TrySampleTerrainHeight(origin, out var terrainPoint))
+        {
+            // Prefer the visible terrain height when physics and mesh disagree.
+            if (Mathf.Abs(terrainPoint.y - point.y) > 0.02f)
+            {
+                point = terrainPoint;
+                if (TryGetTerrainNormal(origin, out var terrainNormal))
+                    normal = terrainNormal;
+            }
+        }
+
+        point += normal * SurfaceOffset;
+        return true;
+    }
+
+    static bool TrySampleTerrainHeight(Vector3 worldPosition, out Vector3 point)
+    {
+        point = default;
+        var terrains = Terrain.activeTerrains;
+        if (terrains == null || terrains.Length == 0)
+            return false;
+
+        Terrain bestTerrain = null;
+        var bestHeight = float.NegativeInfinity;
+
+        for (var i = 0; i < terrains.Length; i++)
+        {
+            var terrain = terrains[i];
+            if (terrain == null || terrain.terrainData == null)
+                continue;
+
+            var terrainPos = terrain.transform.position;
+            var size = terrain.terrainData.size;
+            var localX = worldPosition.x - terrainPos.x;
+            var localZ = worldPosition.z - terrainPos.z;
+            if (localX < 0f || localZ < 0f || localX > size.x || localZ > size.z)
+                continue;
+
+            var height = terrain.SampleHeight(worldPosition) + terrainPos.y;
+            if (bestTerrain == null || height > bestHeight)
+            {
+                bestTerrain = terrain;
+                bestHeight = height;
+            }
+        }
+
+        if (bestTerrain == null)
+            return false;
+
+        point = new Vector3(worldPosition.x, bestHeight, worldPosition.z);
+        return true;
+    }
+
+    static bool TryGetTerrainNormal(Vector3 worldPosition, out Vector3 normal)
+    {
+        normal = Vector3.up;
+        var terrains = Terrain.activeTerrains;
+        if (terrains == null)
+            return false;
+
+        for (var i = 0; i < terrains.Length; i++)
+        {
+            var terrain = terrains[i];
+            if (terrain == null || terrain.terrainData == null)
+                continue;
+
+            var terrainPos = terrain.transform.position;
+            var size = terrain.terrainData.size;
+            var localX = worldPosition.x - terrainPos.x;
+            var localZ = worldPosition.z - terrainPos.z;
+            if (localX < 0f || localZ < 0f || localX > size.x || localZ > size.z)
+                continue;
+
+            var normalizedX = Mathf.Clamp01(localX / size.x);
+            var normalizedZ = Mathf.Clamp01(localZ / size.z);
+            normal = terrain.terrainData.GetInterpolatedNormal(normalizedX, normalizedZ);
             return true;
         }
 
-        point = default;
-        normal = Vector3.up;
         return false;
     }
 
@@ -59,7 +157,7 @@ public class SpiderDeathFloorSplash : MonoBehaviour
         _peakAlpha = color.a;
 
         transform.SetPositionAndRotation(
-            floorPoint + floorNormal * 0.012f,
+            floorPoint,
             Quaternion.FromToRotation(Vector3.up, floorNormal));
 
         CreateStain(stainRadius);

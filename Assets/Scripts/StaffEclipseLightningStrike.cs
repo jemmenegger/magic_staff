@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -13,32 +14,38 @@ public class StaffEclipseLightningStrike : MonoBehaviour
     [SerializeField] Material boltMaterialTemplate;
 
     [Header("Strike")]
-    [SerializeField] float strikeHeight = 52f;
+    [SerializeField] float strikeHeight = 104f;
     [SerializeField] float boltTravelSpeed = 165f;
-    [SerializeField] float startCoreWidth = 0.72f;
-    [SerializeField] float endCoreWidth = 0.08f;
-    [SerializeField] float startHaloWidth = 1.35f;
-    [SerializeField] float endHaloWidth = 0.18f;
-    [SerializeField] int jagSegments = 28;
-    [SerializeField] float jagAmount = 0.62f;
+    [SerializeField] float startCoreWidth = 0.38f;
+    [SerializeField] float endCoreWidth = 0.045f;
+    [SerializeField] float startHaloWidth = 0.72f;
+    [SerializeField] float endHaloWidth = 0.09f;
+    [SerializeField] int jagSegments = 32;
+    [SerializeField] float jagAmount = 0.88f;
     [SerializeField] float wobbleSpeed = 48f;
-    [SerializeField] float fadeDuration = 0.32f;
+    [SerializeField] float fadeDuration = 0.38f;
     [SerializeField] int maxConcurrentStrikes = 2;
 
     [Header("Colors")]
-    [SerializeField] Color coreColor = new(1f, 0.95f, 0.82f, 1f);
-    [SerializeField] Color haloColor = new(1f, 0.78f, 0.32f, 0.55f);
+    [SerializeField] Color coreColor = new(0.92f, 0.97f, 1f, 1f);
+    [SerializeField] Color haloColor = new(0.72f, 0.88f, 1f, 0.62f);
 
     [Header("Impact light")]
-    [SerializeField] float lightPeakIntensity = 56f;
-    [SerializeField] float lightRange = 42f;
+    [SerializeField] float lightPeakIntensity = 68f;
+    [SerializeField] float lightRange = 48f;
     [SerializeField] float lightFadeDuration = 0.55f;
-    [SerializeField] Color lightColor = new(1f, 0.82f, 0.45f, 1f);
+    [SerializeField] Color lightColor = new(0.88f, 0.94f, 1f, 1f);
 
     [Header("Scorch")]
-    [SerializeField] float scorchRadius = 3.2f;
+    [SerializeField] float scorchRadius = 4f;
     [SerializeField] float scorchLifetime = 2.6f;
     [SerializeField] float floorEffectDelay = 0.05f;
+
+    [Header("Floor spikes")]
+    [SerializeField] int floorSpikeCount = 12;
+    [SerializeField] float floorSpikeLength = 3.8f;
+    [SerializeField] float floorSpikeWidth = 0.055f;
+    [SerializeField] float floorSpikeFadeDuration = 0.65f;
 
     [Header("AoE damage")]
     [SerializeField] float killRadius = 6f;
@@ -183,9 +190,11 @@ public class StaffEclipseLightningStrike : MonoBehaviour
 
         var scorch = CreateScorchQuad(impactRoot.transform, impactPoint, normal);
         var floorGlow = CreateFloorGlowBurst(impactRoot.transform, impactPoint, normal);
+        var floorSpikes = CreateFloorSpikes(impactRoot.transform, impactPoint, normal);
         var flashLight = CreateFlashLight(impactRoot.transform, impactPoint);
 
         floorGlow.Play(true);
+        StartCoroutine(FadeFloorSpikesRoutine(floorSpikes));
         StartCoroutine(FadeLightRoutine(flashLight));
         StartCoroutine(FadeScorchRoutine(scorch, impactRoot));
     }
@@ -242,30 +251,22 @@ public class StaffEclipseLightningStrike : MonoBehaviour
     void EnsureMaterials()
     {
         if (_coreMat == null)
-            _coreMat = StaffQuestVfxUtil.CreateLightningBoltMaterial(
-                new Color(4.5f, 5.5f, 9f, 1f),
-                intensity: 3.4f,
-                edgeSoftness: 0.24f,
-                template: boltMaterialTemplate);
+            _coreMat = StaffQuestVfxUtil.CreateSolidBoltLineMaterial(new Color(5.5f, 6.2f, 9.5f, 1f));
 
         if (_haloMat == null)
-            _haloMat = StaffQuestVfxUtil.CreateLightningBoltMaterial(
-                new Color(3.2f, 2.2f, 0.8f, 0.85f),
-                intensity: 2.6f,
-                edgeSoftness: 0.52f,
-                template: boltMaterialTemplate);
+            _haloMat = StaffQuestVfxUtil.CreateSolidBoltLineMaterial(new Color(3.2f, 4.2f, 7f, 0.55f));
 
         if (_flareMat == null)
-            _flareMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(2.2f, 1.85f, 1.1f, 1f), additive: true);
+            _flareMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(4.2f, 4.9f, 7.2f, 1f), additive: true);
 
         if (_sparkMat == null)
-            _sparkMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(2.8f, 2.4f, 1.5f, 1f), additive: true);
+            _sparkMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(5.2f, 5.9f, 8.5f, 1f), additive: true);
 
         if (_scorchMat == null)
-            _scorchMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(0.12f, 0.08f, 0.05f, 0.92f), alphaBlend: true);
+            _scorchMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(0.08f, 0.1f, 0.14f, 0.88f), alphaBlend: true);
 
         if (_scorchGlowMat == null)
-            _scorchGlowMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(1.4f, 1.05f, 0.55f, 0.65f), additive: true);
+            _scorchGlowMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(3.8f, 4.5f, 6.5f, 0.72f), additive: true);
     }
 
     static void ApplyScorchAlpha(Material mat, float alpha)
@@ -300,9 +301,9 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         var main = ps.main;
         main.duration = 0.12f;
         main.loop = false;
-        main.startLifetime = 0.18f;
-        main.startSpeed = 4f;
-        main.startSize = 1.15f;
+        main.startLifetime = 0.22f;
+        main.startSpeed = 5f;
+        main.startSize = 1.85f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 16;
         main.playOnAwake = false;
@@ -313,7 +314,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
 
         var shape = ps.shape;
         shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.radius = 0.22f;
+        shape.radius = 0.38f;
 
         var colorOverLifetime = ps.colorOverLifetime;
         colorOverLifetime.enabled = true;
@@ -321,8 +322,8 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         gradient.SetKeys(
             new[]
             {
-                new GradientColorKey(new Color(1f, 0.98f, 0.88f), 0f),
-                new GradientColorKey(new Color(1f, 0.72f, 0.28f), 1f)
+                new GradientColorKey(new Color(0.95f, 0.98f, 1f), 0f),
+                new GradientColorKey(new Color(0.72f, 0.86f, 1f), 1f)
             },
             new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
         colorOverLifetime.color = gradient;
@@ -349,9 +350,9 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         var main = ps.main;
         main.duration = 0.18f;
         main.loop = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 7f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.22f, 0.48f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.22f, 0.5f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(3f, 8.5f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.32f, 0.62f);
         main.gravityModifier = 0.35f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 40;
@@ -363,7 +364,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
 
         var shape = ps.shape;
         shape.shapeType = ParticleSystemShapeType.Hemisphere;
-        shape.radius = 0.35f;
+        shape.radius = 0.48f;
         shape.arc = 360f;
 
         var colorOverLifetime = ps.colorOverLifetime;
@@ -372,8 +373,8 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         gradient.SetKeys(
             new[]
             {
-                new GradientColorKey(new Color(1f, 0.96f, 0.78f), 0f),
-                new GradientColorKey(new Color(1f, 0.55f, 0.18f), 1f)
+                new GradientColorKey(new Color(0.96f, 0.98f, 1f), 0f),
+                new GradientColorKey(new Color(0.78f, 0.9f, 1f), 1f)
             },
             new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
         colorOverLifetime.color = gradient;
@@ -399,9 +400,9 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         var main = ps.main;
         main.duration = 0.4f;
         main.loop = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.1f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.75f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 1.25f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.25f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.95f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.75f, 1.55f);
         main.gravityModifier = 0.05f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 36;
@@ -421,10 +422,10 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         gradient.SetKeys(
             new[]
             {
-                new GradientColorKey(new Color(1f, 0.92f, 0.65f), 0f),
-                new GradientColorKey(new Color(0.72f, 0.38f, 0.12f), 1f)
+                new GradientColorKey(new Color(0.95f, 0.98f, 1f), 0f),
+                new GradientColorKey(new Color(0.82f, 0.92f, 1f), 1f)
             },
-            new[] { new GradientAlphaKey(0.75f, 0f), new GradientAlphaKey(0f, 1f) });
+            new[] { new GradientAlphaKey(0.82f, 0f), new GradientAlphaKey(0f, 1f) });
         colorOverLifetime.color = gradient;
 
         var sizeOverLifetime = ps.sizeOverLifetime;
@@ -434,6 +435,75 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         var renderer = go.GetComponent<ParticleSystemRenderer>();
         StaffQuestVfxUtil.ConfigureParticleRenderer(ps, _scorchGlowMat, additive: true);
         return ps;
+    }
+
+    List<LineRenderer> CreateFloorSpikes(Transform parent, Vector3 position, Vector3 normal)
+    {
+        var spikes = new List<LineRenderer>();
+        if (floorSpikeCount <= 0 || floorSpikeLength <= 0f)
+            return spikes;
+
+        GetFloorBasis(normal, out var tangent, out var bitangent);
+
+        for (var i = 0; i < floorSpikeCount; i++)
+        {
+            var angle = (i / (float)floorSpikeCount) * Mathf.PI * 2f + Random.Range(-0.18f, 0.18f);
+            var dir = (tangent * Mathf.Cos(angle) + bitangent * Mathf.Sin(angle)).normalized;
+            var length = floorSpikeLength * Random.Range(0.72f, 1.08f);
+            var origin = position + normal * 0.018f;
+            var line = CreateBoltLine(parent, $"FloorSpike_{i}", floorSpikeWidth, coreColor, 0);
+            line.material = _coreMat;
+            line.positionCount = 2;
+            line.SetPosition(0, origin);
+            line.SetPosition(1, origin + dir * length);
+            line.startColor = coreColor;
+            line.endColor = new Color(haloColor.r, haloColor.g, haloColor.b, haloColor.a * 0.35f);
+            spikes.Add(line);
+        }
+
+        return spikes;
+    }
+
+    static void GetFloorBasis(Vector3 normal, out Vector3 tangent, out Vector3 bitangent)
+    {
+        tangent = Vector3.Cross(normal, Vector3.up);
+        if (tangent.sqrMagnitude < 1e-4f)
+            tangent = Vector3.Cross(normal, Vector3.forward);
+        tangent.Normalize();
+        bitangent = Vector3.Cross(normal, tangent).normalized;
+    }
+
+    IEnumerator FadeFloorSpikesRoutine(List<LineRenderer> spikes)
+    {
+        if (spikes == null || spikes.Count == 0)
+            yield break;
+
+        var elapsed = 0f;
+        var duration = Mathf.Max(floorSpikeFadeDuration, 0.05f);
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            var alpha = 1f - Mathf.Clamp01(elapsed / duration);
+            for (var i = 0; i < spikes.Count; i++)
+            {
+                var spike = spikes[i];
+                if (spike == null)
+                    continue;
+
+                var core = new Color(coreColor.r, coreColor.g, coreColor.b, coreColor.a * alpha);
+                var tip = new Color(haloColor.r, haloColor.g, haloColor.b, haloColor.a * alpha * 0.35f);
+                spike.startColor = core;
+                spike.endColor = tip;
+            }
+
+            yield return null;
+        }
+
+        for (var i = 0; i < spikes.Count; i++)
+        {
+            if (spikes[i] != null)
+                Destroy(spikes[i].gameObject);
+        }
     }
 
     GameObject CreateScorchQuad(Transform parent, Vector3 position, Vector3 normal)
@@ -584,8 +654,8 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         line.useWorldSpace = true;
         line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         line.receiveShadows = false;
-        line.numCapVertices = 4;
-        line.numCornerVertices = 2;
+        line.numCapVertices = 6;
+        line.numCornerVertices = 3;
         line.textureMode = LineTextureMode.Stretch;
         line.alignment = LineAlignment.View;
         line.widthMultiplier = width;
@@ -644,6 +714,6 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         line.widthMultiplier = width;
         var c = new Color(color.r, color.g, color.b, color.a * alpha);
         line.startColor = c;
-        line.endColor = new Color(c.r * 0.85f, c.g * 0.75f, c.b * 0.55f, c.a * 0.2f);
+        line.endColor = new Color(c.r * 0.92f, c.g * 0.96f, c.b, c.a * 0.28f);
     }
 }

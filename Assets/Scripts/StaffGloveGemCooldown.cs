@@ -2,6 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Per-spell cooldown with glove gem ready signaling (pulse + flicker when off cooldown).
+/// Also flashes the gem when the voice phrase is heard while drawing.
 /// </summary>
 public class StaffGloveGemCooldown : MonoBehaviour
 {
@@ -17,15 +18,22 @@ public class StaffGloveGemCooldown : MonoBehaviour
     [Header("Gem")]
     [SerializeField] Renderer gemRenderer;
     [SerializeField] float cooldownEmissionScale = 0.12f;
-    [SerializeField] float readyIdleEmissionScale = 1f;
-    [SerializeField] float readyPulseEmissionScale = 2.6f;
+    [SerializeField] float readyIdleEmissionScale = 1.35f;
+    [SerializeField] float readyPulseEmissionScale = 4.5f;
     [SerializeField] float pulseUpSeconds = 0.35f;
     [SerializeField] float flickerSeconds = 4f;
     [SerializeField] float flickerSpeed = 9f;
 
+    [Header("Queue feedback (voice heard while drawing)")]
+    [SerializeField] bool signalWhenQueued = true;
+    [SerializeField] float queuedPulseEmissionScale = 5.2f;
+    [SerializeField] float queuedPulseSeconds = 0.75f;
+
     [Header("Ready audio")]
     [SerializeField] AudioClip readyClip;
+    [SerializeField] AudioClip queuedClip;
     [SerializeField] float readyVolume = 0.85f;
+    [SerializeField] float queuedVolume = 0.72f;
     [SerializeField] float readyMinDistance = 0.06f;
     [SerializeField] float readyMaxDistance = 10f;
 
@@ -41,6 +49,8 @@ public class StaffGloveGemCooldown : MonoBehaviour
     float _cooldownEndsAt;
     float _signalEndsAt;
     float _signalStartTime;
+    float _queuePulseStartTime;
+    float _queuePulseEndsAt;
     GemVisualState _visualState = GemVisualState.Ready;
     bool _hasBaseEmission;
     Transform _handAudioAnchor;
@@ -71,16 +81,53 @@ public class StaffGloveGemCooldown : MonoBehaviour
         CacheGemMaterial();
     }
 
+    void Start()
+    {
+        if (!_hasBaseEmission)
+        {
+            ResolveGemRenderer();
+            ResolveHandAudioAnchor();
+            CacheGemMaterial();
+        }
+    }
+
     void Update()
     {
+        if (!_hasBaseEmission)
+            TryLateResolve();
+
         UpdateGemVisual();
     }
 
     public void NotifySpellUsed()
     {
+        _queuePulseEndsAt = 0f;
         _cooldownEndsAt = Time.time + cooldownSeconds;
         _visualState = GemVisualState.OnCooldown;
         ApplyEmissionScale(cooldownEmissionScale);
+    }
+
+    public void NotifySpellQueued()
+    {
+        if (!signalWhenQueued)
+            return;
+
+        if (!_hasBaseEmission)
+            TryLateResolve();
+
+        if (!_hasBaseEmission)
+            return;
+
+        _queuePulseStartTime = Time.time;
+        _queuePulseEndsAt = Time.time + queuedPulseSeconds;
+        PlayQueuedSound();
+    }
+
+    void TryLateResolve()
+    {
+        ResolveGemRenderer();
+        ResolveHandAudioAnchor();
+        CacheGemMaterial();
     }
 
     void UpdateGemVisual()
@@ -89,6 +136,16 @@ public class StaffGloveGemCooldown : MonoBehaviour
             return;
 
         var now = Time.time;
+
+        if (now < _queuePulseEndsAt)
+        {
+            var elapsed = now - _queuePulseStartTime;
+            var t = elapsed / Mathf.Max(queuedPulseSeconds, 0.01f);
+            var pulse = Mathf.Sin(t * Mathf.PI);
+            var low = now < _cooldownEndsAt ? cooldownEmissionScale : readyIdleEmissionScale;
+            ApplyEmissionScale(Mathf.Lerp(low, queuedPulseEmissionScale, pulse));
+            return;
+        }
 
         if (now < _cooldownEndsAt)
         {
@@ -106,10 +163,10 @@ public class StaffGloveGemCooldown : MonoBehaviour
             return;
         }
 
-        var elapsed = now - _signalStartTime;
-        if (elapsed < pulseUpSeconds)
+        var signalElapsed = now - _signalStartTime;
+        if (signalElapsed < pulseUpSeconds)
         {
-            var t = elapsed / Mathf.Max(pulseUpSeconds, 0.01f);
+            var t = signalElapsed / Mathf.Max(pulseUpSeconds, 0.01f);
             ApplyEmissionScale(Mathf.Lerp(cooldownEmissionScale, readyPulseEmissionScale, t));
             return;
         }
@@ -139,6 +196,15 @@ public class StaffGloveGemCooldown : MonoBehaviour
             return;
 
         _readyAudio.PlayOneShot(readyClip, readyVolume);
+    }
+
+    void PlayQueuedSound()
+    {
+        var clip = queuedClip != null ? queuedClip : readyClip;
+        if (clip == null || !EnsureReadyAudio())
+            return;
+
+        _readyAudio.PlayOneShot(clip, queuedVolume);
     }
 
     bool EnsureReadyAudio()
@@ -189,6 +255,9 @@ public class StaffGloveGemCooldown : MonoBehaviour
         if (gemRenderer != null)
             return;
 
+        Renderer best = null;
+        var bestScore = 0;
+
         foreach (var ovrHand in FindObjectsByType<OVRHand>(FindObjectsInactive.Include))
         {
             if (ovrHand.GetHand() != hand)
@@ -196,32 +265,63 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
             foreach (var renderer in ovrHand.GetComponentsInChildren<Renderer>(true))
             {
-                var name = renderer.gameObject.name;
-                if (name.Contains("gem", System.StringComparison.OrdinalIgnoreCase))
+                var score = ScoreGemRenderer(renderer, hand);
+                if (score > bestScore)
                 {
-                    gemRenderer = renderer;
-                    return;
-                }
-
-                var mat = renderer.sharedMaterial;
-                if (mat == null)
-                    continue;
-
-                if (hand == OVRPlugin.Hand.HandRight
-                    && mat.name.Contains("Saphire", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    gemRenderer = renderer;
-                    return;
-                }
-
-                if (hand == OVRPlugin.Hand.HandLeft
-                    && mat.name.Contains("gemstone", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    gemRenderer = renderer;
-                    return;
+                    bestScore = score;
+                    best = renderer;
                 }
             }
         }
+
+        if (bestScore > 0)
+            gemRenderer = best;
+    }
+
+    static int ScoreGemRenderer(Renderer renderer, OVRPlugin.Hand hand)
+    {
+        if (renderer == null)
+            return 0;
+
+        var score = 0;
+        var objectName = renderer.gameObject.name;
+
+        if (ContainsIgnoreCase(objectName, "GemstoneOuter") || ContainsIgnoreCase(objectName, "OuterCrystal"))
+            score -= 120;
+        if (ContainsIgnoreCase(objectName, "InnerCrystal") || ContainsIgnoreCase(objectName, "CrystalInner"))
+            score += 90;
+        if (ContainsIgnoreCase(objectName, "inner") && ContainsIgnoreCase(objectName, "crystal"))
+            score += 70;
+        if (ContainsIgnoreCase(objectName, "gem") && !ContainsIgnoreCase(objectName, "outer"))
+            score += 35;
+
+        var material = renderer.sharedMaterial;
+        if (material != null)
+        {
+            var materialName = material.name;
+            if (ContainsIgnoreCase(materialName, "Saphire"))
+                score += hand == OVRPlugin.Hand.HandRight ? 220 : 0;
+            if (ContainsIgnoreCase(materialName, "ruby"))
+                score += hand == OVRPlugin.Hand.HandLeft ? 220 : 0;
+            if (ContainsIgnoreCase(materialName, "gemstoneInner"))
+                score += 180;
+            if (ContainsIgnoreCase(materialName, "gemstone") && !ContainsIgnoreCase(materialName, "Outer"))
+                score += hand == OVRPlugin.Hand.HandLeft ? 140 : 40;
+            if (ContainsIgnoreCase(materialName, "leather"))
+                score -= 150;
+        }
+
+        if (renderer is SkinnedMeshRenderer)
+            score += 10;
+
+        return score;
+    }
+
+    static bool ContainsIgnoreCase(string value, string fragment)
+    {
+        return !string.IsNullOrEmpty(value)
+            && !string.IsNullOrEmpty(fragment)
+            && value.IndexOf(fragment, System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     void CacheGemMaterial()
@@ -231,11 +331,15 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
         _gemMaterial = gemRenderer.material;
         _gemMaterial.EnableKeyword("_EMISSION");
+        _gemMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
 
         if (!_gemMaterial.HasProperty(EmissionColorId))
             return;
 
         _baseEmission = _gemMaterial.GetColor(EmissionColorId);
+        if (_baseEmission.maxColorComponent <= 0.001f)
+            _baseEmission = Color.white;
+
         _hasBaseEmission = true;
         ApplyEmissionScale(readyIdleEmissionScale);
     }
