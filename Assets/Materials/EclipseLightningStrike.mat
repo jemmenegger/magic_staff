@@ -26,7 +26,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _EdgeSoftness: 0.35
-    - _Intensity: 2.2
+    - _Intensity: 3
     - _NoiseScale: 18
     - _ScrollSpeed: 14
     m_Colors:

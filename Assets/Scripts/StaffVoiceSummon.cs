@@ -25,8 +25,8 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] StaffGloveGemCooldown astralCooldown;
 
     [Header("Unveil (arm drawing — no crystal glow yet)")]
-    [SerializeField] string armIntents = "unveil";
-    [SerializeField] string armKeywords = "unveil";
+    [SerializeField] string armIntents = "unveil,invoke";
+    [SerializeField] string armKeywords = "unveil,invoke";
 
     [Header("Eclipse of the seven skies (say while drawing ∞)")]
     [SerializeField] string eclipseIntents = "eclipse_of_the_seven_skies,eclipse";
@@ -429,7 +429,9 @@ public class StaffVoiceSummon : MonoBehaviour
         spellDrawer.ArmDrawing(drawWindowSeconds);
         _status = $"Unveil ({drawWindowSeconds:F0}s)";
         _lastVoiceAction = $"Unveil OK ({reason})";
+#if UNITY_EDITOR
         Debug.Log($"StaffVoiceSummon: {reason} — draw window open for {drawWindowSeconds}s", this);
+#endif
     }
 
     void TriggerEclipse(string reason)

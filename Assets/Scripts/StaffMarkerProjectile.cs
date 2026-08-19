@@ -12,6 +12,7 @@ public class StaffMarkerProjectile : MonoBehaviour
     [SerializeField] Transform launchPoint;
     [SerializeField] Transform aimReference;
     [SerializeField] StaffEclipseLightningStrike eclipseStrike;
+    [SerializeField] StaffAstralImplosion astralImplosion;
 
     [Header("Timing")]
     [SerializeField] float chargeDelay = 2.3f;
@@ -34,12 +35,14 @@ public class StaffMarkerProjectile : MonoBehaviour
     [SerializeField] float speed = 10f;
     [SerializeField] float maxRange = 35f;
     [SerializeField] float markerRadius = 0.012f;
+    [Tooltip("Physics probe radius — larger than the visible marker so spiders and floor are easier to hit.")]
+    [SerializeField] float hitProbeRadius = 0.18f;
     [SerializeField] float hitSkinOffset = 0.008f;
     [SerializeField] LayerMask hitMask = ~0;
 
     [Header("Look — infinity")]
     [SerializeField] Color circleColor = new(0.55f, 0.92f, 1f, 0.55f);
-    [SerializeField] Color circleEclipseColor = new(1f, 0.78f, 0.38f, 0.6f);
+    [SerializeField] Color circleEclipseColor = new(1f, 0.35f, 0.14f, 0.6f);
 
     [Header("Look — spiral")]
     [SerializeField] Color spiralColor = new(0.5f, 0.95f, 0.72f, 0.55f);
@@ -65,6 +68,9 @@ public class StaffMarkerProjectile : MonoBehaviour
 
         if (eclipseStrike == null)
             eclipseStrike = GetComponent<StaffEclipseLightningStrike>();
+
+        if (astralImplosion == null)
+            astralImplosion = GetComponent<StaffAstralImplosion>();
 
         EnsureMarkerMaterial();
         EnsureChargeAudio();
@@ -129,18 +135,17 @@ public class StaffMarkerProjectile : MonoBehaviour
 
                 if (Physics.SphereCast(
                         position,
-                        markerRadius * 0.65f,
+                        hitProbeRadius,
                         direction,
                         out var hit,
                         step,
                         hitMask,
                         QueryTriggerInteraction.Ignore))
                 {
-                    if (!IsIgnoredCollider(hit.collider.transform))
+                    if (IsValidImpactCollider(hit.collider))
                     {
-                        impactPoint = hit.point;
-                        impactNormal = hit.normal;
-                        projectile.transform.position = hit.point + hit.normal * hitSkinOffset;
+                        ResolveImpact(hit, ref impactPoint, ref impactNormal);
+                        projectile.transform.position = impactPoint + impactNormal * hitSkinOffset;
                         stuck = true;
                         break;
                     }
@@ -164,8 +169,8 @@ public class StaffMarkerProjectile : MonoBehaviour
             if (!stuck)
                 projectile.transform.position = impactPoint;
 
-            if (stuck && kind == StaffSummonKind.InfinityEclipse)
-                eclipseStrike?.PlayStrike(impactPoint, impactNormal);
+            if (stuck)
+                PlaySummonAtImpact(kind, impactPoint, impactNormal);
 
             StartCoroutine(DespawnAfterDelay(projectile, stickLifetime));
         }
@@ -290,6 +295,49 @@ public class StaffMarkerProjectile : MonoBehaviour
             StaffSummonKind.SpiralAstral => spiralAstralColor,
             _ => circleColor
         };
+    }
+
+    bool IsValidImpactCollider(Collider collider)
+    {
+        if (collider == null)
+            return false;
+
+        if (IsIgnoredCollider(collider.transform))
+            return false;
+
+        return true;
+    }
+
+    void ResolveImpact(RaycastHit hit, ref Vector3 impactPoint, ref Vector3 impactNormal)
+    {
+        impactPoint = hit.point;
+        impactNormal = hit.normal.sqrMagnitude > 1e-6f ? hit.normal : -GetLaunchDirection();
+
+        var spider = hit.collider.GetComponentInParent<SpiderEnemy>();
+        if (spider == null || spider.IsDead)
+            return;
+
+        var bodyCollider = spider.GetComponent<Collider>();
+        if (bodyCollider == null)
+            return;
+
+        impactPoint = bodyCollider.ClosestPoint(hit.point);
+        impactNormal = (hit.point - impactPoint).sqrMagnitude > 1e-6f
+            ? (hit.point - impactPoint).normalized
+            : impactNormal;
+    }
+
+    void PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal)
+    {
+        switch (kind)
+        {
+            case StaffSummonKind.InfinityEclipse:
+                eclipseStrike?.PlayStrike(impactPoint, impactNormal);
+                break;
+            case StaffSummonKind.SpiralAstral:
+                astralImplosion?.PlayImplosion(impactPoint);
+                break;
+        }
     }
 
     bool IsIgnoredCollider(Transform target)

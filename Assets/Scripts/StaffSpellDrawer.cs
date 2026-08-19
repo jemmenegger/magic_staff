@@ -35,15 +35,17 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float sparkleSize = 0.006f;
 
     [Header("Infinity detection (ends must connect)")]
-    [SerializeField] int minInfinityPoints = 28;
-    [SerializeField] float minInfinityLobeRadius = 0.04f;
-    [SerializeField] float maxInfinityLobeRadius = 0.48f;
-    [SerializeField] float closeDistance = 0.12f;
-    [SerializeField] float maxCenterCrossRatio = 0.38f;
-    [SerializeField] float minInfinitySweepDegrees = 520f;
-    [SerializeField] float maxInfinitySweepDegrees = 920f;
+    [SerializeField] int minInfinityPoints = 20;
+    [SerializeField] float minInfinityLobeRadius = 0.03f;
+    [SerializeField] float maxInfinityLobeRadius = 0.62f;
+    [SerializeField] float closeDistance = 0.2f;
+    [SerializeField] float maxCenterCrossRatio = 0.58f;
+    [SerializeField] float minInfinitySweepDegrees = 500f;
+    [SerializeField] float maxInfinitySweepDegrees = 1050f;
     [SerializeField] int minInfinityLobePeaks = 2;
-    [SerializeField] float maxCircleLikeUniformity = 0.18f;
+    [SerializeField] float maxCircleLikeUniformity = 0.12f;
+    [Tooltip("Reject closed single-loop shapes (circles/ovals) below this angular sweep.")]
+    [SerializeField] float maxSingleLoopSweepDegrees = 470f;
 
     [Header("Spiral detection")]
     [SerializeField] int minSpiralPoints = 24;
@@ -54,6 +56,10 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float maxSpiralOuterRadius = 0.5f;
 
     [SerializeField] float recognizeCooldown = 1.5f;
+
+    [Header("Draw slow motion")]
+    [Tooltip("Enemy walk + leg animation scale while the draw window is open.")]
+    [SerializeField] float enemySlowScale = 0.28f;
 
     [Header("Crystal summon")]
     [SerializeField] StaffCrystalSpell crystalSpell;
@@ -80,7 +86,7 @@ public class StaffSpellDrawer : MonoBehaviour
     [Header("Audio")]
     [SerializeField] AudioClip drawingLoopClip;
     [SerializeField] AudioClip successClip;
-    [SerializeField] float drawingVolume = 0.3f;
+    [SerializeField] float drawingVolume = 0.15f;
     [SerializeField] float successVolume = 0.3f;
     [SerializeField] float drawingFadeSeconds = 0.35f;
 
@@ -89,7 +95,7 @@ public class StaffSpellDrawer : MonoBehaviour
     TrailRenderer _trail;
     ParticleSystem _sparkles;
     Material _lineMaterial;
-    static Texture2D _starTexture;
+    Material _sparkleMaterial;
     AudioSource _drawingAudio;
     Coroutine _drawingFadeRoutine;
     float _lastRecognizeTime = -999f;
@@ -98,6 +104,7 @@ public class StaffSpellDrawer : MonoBehaviour
     TrailDrawState _trailDrawState = TrailDrawState.Default;
     bool _drawingLoopActive;
     bool _emitting;
+    bool _trailBaseConfigured;
     string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
@@ -150,6 +157,7 @@ public class StaffSpellDrawer : MonoBehaviour
         ApplyTrailLook();
         SetEmitting(true);
         StartDrawingLoop();
+        SpellDrawSlowMotion.SetActive(true, enemySlowScale);
     }
 
     public void SetEclipseQueued()
@@ -192,6 +200,8 @@ public class StaffSpellDrawer : MonoBehaviour
             StopDrawingLoop();
             _status = "Say \"Unveil\"";
             SetEmitting(false);
+            crystalSpell?.NotifyDrawingDisarmed();
+            SpellDrawSlowMotion.SetActive(false);
             return;
         }
 
@@ -214,6 +224,7 @@ public class StaffSpellDrawer : MonoBehaviour
         if (next == _trailDrawState)
             return;
 
+        // Hint colors only — never touch TrailRenderer.time here (that clears the line).
         _trailDrawState = next;
         ApplyTrailLook();
     }
@@ -337,6 +348,7 @@ public class StaffSpellDrawer : MonoBehaviour
         };
         _armedUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.None;
+        SpellDrawSlowMotion.SetActive(false);
     }
 
     void CompleteSummon(StaffSummonKind kind)
@@ -369,6 +381,11 @@ public class StaffSpellDrawer : MonoBehaviour
         _lineMaterial = trailMaterial != null
             ? new Material(trailMaterial)
             : CreateFallbackMaterial();
+        StaffQuestVfxUtil.EnsureTransparentParticleMaterial(_lineMaterial);
+
+        _sparkleMaterial = new Material(_lineMaterial);
+        StaffQuestVfxUtil.EnsureTransparentParticleMaterial(_sparkleMaterial);
+        StaffQuestVfxUtil.BindSoftDotTexture(_sparkleMaterial);
 
         var root = new GameObject("SpellMagicLine");
         root.transform.SetParent(penTip, false);
@@ -397,6 +414,8 @@ public class StaffSpellDrawer : MonoBehaviour
             new Keyframe(0f, 0.55f),
             new Keyframe(0.35f, 1f),
             new Keyframe(1f, 0.1f));
+        trail.time = trailLifetime;
+        trail.minVertexDistance = minVertexDistance;
         return trail;
     }
 
@@ -437,11 +456,7 @@ public class StaffSpellDrawer : MonoBehaviour
         colorOverLifetime.color = fade;
 
         var renderer = go.GetComponent<ParticleSystemRenderer>();
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.material = _lineMaterial;
-        renderer.material.mainTexture = GetStarTexture();
+        StaffQuestVfxUtil.ConfigureParticleRenderer(ps, _sparkleMaterial);
 
         return ps;
     }
@@ -451,8 +466,7 @@ public class StaffSpellDrawer : MonoBehaviour
         if (_trail == null)
             return;
 
-        _trail.time = trailLifetime;
-        _trail.minVertexDistance = minVertexDistance;
+        ApplyTrailBaseSettings();
         _trail.widthMultiplier = lineWidth;
         _trail.colorGradient = BuildLineGradient(_trailDrawState, trailAlpha);
 
@@ -483,6 +497,16 @@ public class StaffSpellDrawer : MonoBehaviour
         }
 
         SetMaterialTint(_trailDrawState);
+    }
+
+    void ApplyTrailBaseSettings()
+    {
+        if (_trail == null || _trailBaseConfigured)
+            return;
+
+        _trail.time = trailLifetime;
+        _trail.minVertexDistance = minVertexDistance;
+        _trailBaseConfigured = true;
     }
 
     static Gradient BuildLineGradient(TrailDrawState state, float alpha)
@@ -553,46 +577,9 @@ public class StaffSpellDrawer : MonoBehaviour
         return transform;
     }
 
-    static Texture2D GetStarTexture()
-    {
-        if (_starTexture != null)
-            return _starTexture;
-
-        const int size = 32;
-        _starTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-        {
-            wrapMode = TextureWrapMode.Clamp,
-            filterMode = FilterMode.Bilinear,
-            name = "SpellStarSparkle"
-        };
-
-        var center = (size - 1) * 0.5f;
-        var maxRadius = size * 0.44f;
-
-        for (var y = 0; y < size; y++)
-        {
-            for (var x = 0; x < size; x++)
-            {
-                var dx = x - center;
-                var dy = y - center;
-                var dist = Mathf.Sqrt(dx * dx + dy * dy);
-                var angle = Mathf.Atan2(dy, dx);
-                var starRadius = maxRadius * (0.3f + 0.7f * Mathf.Abs(Mathf.Cos(angle * 2f)));
-                var alpha = 1f - Mathf.Clamp01((dist - starRadius * 0.5f) / (starRadius * 0.5f));
-                _starTexture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha * alpha));
-            }
-        }
-
-        _starTexture.Apply(false, true);
-        return _starTexture;
-    }
-
     static void SetHdrColor(Material material, Color hdr)
     {
-        if (material.HasProperty("_Surface"))
-            material.SetFloat("_Surface", 1f);
-        if (material.HasProperty("_Blend"))
-            material.SetFloat("_Blend", 1f);
+        StaffQuestVfxUtil.EnsureTransparentParticleMaterial(material);
         if (material.HasProperty("_BaseColor"))
             material.SetColor("_BaseColor", hdr);
         else if (material.HasProperty("_Color"))
@@ -604,22 +591,37 @@ public class StaffSpellDrawer : MonoBehaviour
         var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
             ?? Shader.Find("Sprites/Default");
         var mat = new Material(shader);
+        StaffQuestVfxUtil.EnsureTransparentParticleMaterial(mat);
         SetHdrColor(mat, new Color(1.6f, 2.2f, 3f, 1f));
+        StaffQuestVfxUtil.BindSoftDotTexture(mat);
         return mat;
     }
 
     void EnsureDrawingAudio()
     {
+        if (penTip == null)
+            penTip = FindPenTip();
+
+        var host = penTip != null ? penTip.gameObject : gameObject;
+        if (_drawingAudio != null && _drawingAudio.gameObject != host)
+        {
+            Destroy(_drawingAudio);
+            _drawingAudio = null;
+        }
+
         if (_drawingAudio != null)
             return;
 
-        _drawingAudio = gameObject.AddComponent<AudioSource>();
+        _drawingAudio = host.GetComponent<AudioSource>();
+        if (_drawingAudio == null)
+            _drawingAudio = host.AddComponent<AudioSource>();
+
         _drawingAudio.playOnAwake = false;
         _drawingAudio.loop = true;
-        _drawingAudio.spatialBlend = 0.65f;
-        _drawingAudio.minDistance = 0.08f;
-        _drawingAudio.maxDistance = 12f;
-        _drawingAudio.rolloffMode = AudioRolloffMode.Linear;
+        _drawingAudio.spatialBlend = 1f;
+        _drawingAudio.minDistance = 0.06f;
+        _drawingAudio.maxDistance = 10f;
+        _drawingAudio.rolloffMode = AudioRolloffMode.Logarithmic;
         _drawingAudio.dopplerLevel = 0f;
     }
 
@@ -708,7 +710,7 @@ public class StaffSpellDrawer : MonoBehaviour
         if (points.Count < minPoints)
             return false;
 
-        if (Vector3.Distance(points[0], points[^1]) > closeDistance)
+        if (!IsLoopClosed(points, closeDistance))
             return false;
 
         center = Vector3.zero;
@@ -735,8 +737,8 @@ public class StaffSpellDrawer : MonoBehaviour
             minRadius = Mathf.Min(minRadius, radii[i]);
         }
 
-        if (maxRadius < minInfinityLobeRadius * (strict ? 1f : 0.65f)
-            || maxRadius > maxInfinityLobeRadius * (strict ? 1f : 1.15f))
+        if (maxRadius < minInfinityLobeRadius * (strict ? 0.85f : 0.65f)
+            || maxRadius > maxInfinityLobeRadius * (strict ? 1.1f : 1.15f))
             return false;
 
         var centerCrossRatio = minRadius / Mathf.Max(maxRadius, 1e-4f);
@@ -757,21 +759,87 @@ public class StaffSpellDrawer : MonoBehaviour
         }
 
         var uniformity = Mathf.Sqrt(variance / points.Count) / Mathf.Max(meanRadius, 1e-4f);
-        if (uniformity < (strict ? maxCircleLikeUniformity : maxCircleLikeUniformity * 0.75f))
+        var minVariation = strict ? maxCircleLikeUniformity : maxCircleLikeUniformity * 0.7f;
+        if (uniformity < minVariation)
             return false;
 
         var sweep = Mathf.Abs(ComputeTotalPlanarSweep(projected));
-        var minSweep = strict ? minInfinitySweepDegrees : minInfinitySweepDegrees * 0.72f;
-        var maxSweep = strict ? maxInfinitySweepDegrees : maxInfinitySweepDegrees * 1.08f;
+        var minSweep = strict ? minInfinitySweepDegrees * 0.88f : minInfinitySweepDegrees * 0.68f;
+        var maxSweep = strict ? maxInfinitySweepDegrees * 1.05f : maxInfinitySweepDegrees * 1.08f;
         if (sweep < minSweep || sweep > maxSweep)
             return false;
 
         var peaks = CountRadiusPeaks(radii);
-        var minPeaks = strict ? minInfinityLobePeaks : minInfinityLobePeaks - 1;
+        if (RejectSingleLoopClosedShape(centerCrossRatio, sweep, peaks, uniformity, strict))
+            return false;
+
+        var minPeaks = strict ? Mathf.Max(minInfinityLobePeaks, 2) : Mathf.Max(1, minInfinityLobePeaks - 1);
         if (peaks < minPeaks)
             return false;
 
         return true;
+    }
+
+    bool RejectSingleLoopClosedShape(
+        float centerCrossRatio,
+        float sweep,
+        int peaks,
+        float radiusVariation,
+        bool strict)
+    {
+        var sweepLimit = strict
+            ? maxSingleLoopSweepDegrees
+            : maxSingleLoopSweepDegrees * 0.88f;
+
+        // Figure-8/infinity winds past one full loop; circles and ovals stay near 360°.
+        if (Mathf.Abs(sweep) >= sweepLimit)
+            return false;
+
+        if (centerCrossRatio > (strict ? 0.68f : 0.74f))
+            return true;
+
+        if (radiusVariation < (strict ? maxCircleLikeUniformity : maxCircleLikeUniformity * 0.85f))
+            return true;
+
+        // Ellipse: two radius peaks but still only one lap around the center.
+        if (peaks <= 2 && centerCrossRatio > (strict ? 0.52f : 0.58f))
+            return true;
+
+        return false;
+    }
+
+    static bool IsLoopClosed(List<Vector3> points, float maxGap)
+    {
+        if (points.Count < 2)
+            return false;
+
+        if (Vector3.Distance(points[0], points[^1]) <= maxGap)
+            return true;
+
+        var headCount = Mathf.Min(4, points.Count);
+        var tailStart = Mathf.Max(0, points.Count - 4);
+        var head = AveragePoints(points, 0, headCount);
+        var tail = AveragePoints(points, tailStart, points.Count);
+        if (Vector3.Distance(head, tail) <= maxGap)
+            return true;
+
+        var tailSamples = Mathf.Min(8, points.Count);
+        var bestGap = float.MaxValue;
+        for (var i = points.Count - tailSamples; i < points.Count; i++)
+            bestGap = Mathf.Min(bestGap, Vector3.Distance(points[0], points[i]));
+
+        return bestGap <= maxGap * 1.15f;
+    }
+
+    static Vector3 AveragePoints(List<Vector3> points, int start, int end)
+    {
+        start = Mathf.Clamp(start, 0, points.Count);
+        end = Mathf.Clamp(end, start + 1, points.Count);
+
+        var sum = Vector3.zero;
+        for (var i = start; i < end; i++)
+            sum += points[i];
+        return sum / (end - start);
     }
 
     static float ComputeTotalPlanarSweep(Vector2[] points)
@@ -800,16 +868,22 @@ public class StaffSpellDrawer : MonoBehaviour
         foreach (var r in radii)
             maxRadius = Mathf.Max(maxRadius, r);
 
-        var threshold = maxRadius * 0.55f;
+        var threshold = maxRadius * 0.42f;
         var peaks = 0;
-        for (var i = 2; i < radii.Length - 2; i++)
+        var lastPeakIndex = -999;
+        for (var i = 1; i < radii.Length - 1; i++)
         {
             if (radii[i] < threshold)
                 continue;
 
-            if (radii[i] >= radii[i - 1] && radii[i] >= radii[i + 1]
-                && radii[i] >= radii[i - 2] && radii[i] >= radii[i + 2])
-                peaks++;
+            if (radii[i] < radii[i - 1] || radii[i] < radii[i + 1])
+                continue;
+
+            if (i - lastPeakIndex < 3)
+                continue;
+
+            peaks++;
+            lastPeakIndex = i;
         }
 
         return peaks;

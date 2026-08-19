@@ -56,6 +56,7 @@ public class StaffPokeBeam : MonoBehaviour
         public float length;
         public Vector3 hitPoint;
         public bool didHit;
+        public Collider hitCollider;
     }
 
     PokePhase _phase;
@@ -100,6 +101,15 @@ public class StaffPokeBeam : MonoBehaviour
     {
         if (penTip == null)
             return;
+
+        if (SpellDrawSlowMotion.IsActive)
+        {
+            _phase = PokePhase.Idle;
+            _status = "Drawing…";
+            _lastTipPos = penTip.position;
+            _hasLastTipPos = true;
+            return;
+        }
 
         var pos = penTip.position;
         if (!_hasLastTipPos)
@@ -197,6 +207,9 @@ public class StaffPokeBeam : MonoBehaviour
 
     void FireBeam(Vector3 forward, float peakForwardSpeed)
     {
+        if (SpellDrawSlowMotion.IsActive)
+            return;
+
         if (_activeBoltCount >= maxConcurrentBolts)
             return;
 
@@ -252,7 +265,8 @@ public class StaffPokeBeam : MonoBehaviour
             {
                 length = length,
                 hitPoint = hit.point,
-                didHit = true
+                didHit = true,
+                hitCollider = hit.collider
             };
         }
 
@@ -260,7 +274,8 @@ public class StaffPokeBeam : MonoBehaviour
         {
             length = maxLength,
             hitPoint = origin + direction * maxLength,
-            didHit = false
+            didHit = false,
+            hitCollider = null
         };
     }
 
@@ -341,6 +356,7 @@ public class StaffPokeBeam : MonoBehaviour
                 if (boltHit.didHit && !hitSoundPlayed && previousHead < length && headDistance >= length)
                 {
                     PlayHitSound(boltHit.hitPoint, length);
+                    TryKillSpider(boltHit.hitCollider, boltHit.hitPoint);
                     hitSoundPlayed = true;
                 }
 
@@ -368,21 +384,24 @@ public class StaffPokeBeam : MonoBehaviour
     {
         if (_coreBoltMat == null)
         {
-            _coreBoltMat = beamMaterial != null ? new Material(beamMaterial) : CreateFallbackBeamMaterial();
-            ApplyBloomFriendlyMaterial(_coreBoltMat, new Color(2f, 3.2f, 4.5f, 1f));
+            _coreBoltMat = StaffQuestVfxUtil.CreateLightningBoltMaterial(
+                new Color(2f, 3.2f, 4.5f, 1f),
+                intensity: 3.1f,
+                edgeSoftness: 0.26f,
+                template: beamMaterial);
         }
 
         if (_haloBoltMat == null)
         {
-            _haloBoltMat = beamMaterial != null ? new Material(beamMaterial) : CreateFallbackBeamMaterial();
-            ApplyBloomFriendlyMaterial(_haloBoltMat, new Color(0.7f, 1.2f, 2f, 0.35f));
+            _haloBoltMat = StaffQuestVfxUtil.CreateLightningBoltMaterial(
+                new Color(0.7f, 1.2f, 2f, 0.55f),
+                intensity: 2.2f,
+                edgeSoftness: 0.5f,
+                template: beamMaterial);
         }
 
         if (_tipFlashMat == null)
-        {
-            _tipFlashMat = beamMaterial != null ? new Material(beamMaterial) : CreateFallbackBeamMaterial();
-            ApplyBloomFriendlyMaterial(_tipFlashMat, new Color(2f, 3f, 5f, 1f));
-        }
+            _tipFlashMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(2f, 3f, 5f, 1f), additive: true);
     }
 
     void EnsureTipFlash()
@@ -426,7 +445,7 @@ public class StaffPokeBeam : MonoBehaviour
         colorOverLifetime.color = gradient;
 
         var renderer = go.GetComponent<ParticleSystemRenderer>();
-        renderer.material = _tipFlashMat;
+        StaffQuestVfxUtil.ConfigureParticleRenderer(_tipFlashPs, _tipFlashMat, additive: true);
     }
 
     void PlayHitSound(Vector3 position, float boltLength)
@@ -466,6 +485,15 @@ public class StaffPokeBeam : MonoBehaviour
         source.Play();
 
         Destroy(go, clip.length + 0.15f);
+    }
+
+    static void TryKillSpider(Collider hitCollider, Vector3 hitPoint)
+    {
+        if (hitCollider == null)
+            return;
+
+        var spider = hitCollider.GetComponentInParent<SpiderEnemy>();
+        spider?.DieFromLightning(hitPoint);
     }
 
     void EnsureFireAudio()

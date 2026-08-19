@@ -97,6 +97,11 @@ public class StaffPoseDriver : MonoBehaviour
         return go.transform;
     }
 
+    void Start()
+    {
+        StaffVrVisualCleanup.Apply();
+    }
+
     void BindHands()
     {
         foreach (var ovrHand in FindObjectsByType<OVRHand>())
@@ -117,6 +122,8 @@ public class StaffPoseDriver : MonoBehaviour
             else
                 _right = binding;
         }
+
+        StaffVrVisualCleanup.Apply();
     }
 
     void LateUpdate()
