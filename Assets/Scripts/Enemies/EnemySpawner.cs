@@ -1,41 +1,44 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
 
-/// <summary>Spawns enemies in configurable waves, optionally synced with other spawners.</summary>
+/// <summary>Spawns enemies on the shared global wave timeline driven by WaveDirector.</summary>
 public class EnemySpawner : MonoBehaviour
 {
-    public enum WaveStartMode
-    {
-        AfterPreviousWave = 0,
-        WhenOtherSpawnerWaveClears = 1,
-        WhenOtherSpawnerWaveStarts = 2
-    }
-
-    [System.Serializable]
+    [Serializable]
     public struct SpawnGroup
     {
-        [Min(0)]
+        [Tooltip("How many enemies spawn in this group.")]
+        [Min(1)]
         public int count;
     }
 
-    [System.Serializable]
-    public struct SpawnWave
+    /// <summary>What this spawner does on one global wave.</summary>
+    [Serializable]
+    public struct SpawnerWave
     {
-        [Tooltip("Legacy single-group count. Used when Groups is empty.")]
-        [Min(0)]
-        public int count;
-        public WaveStartMode startMode;
-        [Tooltip("Other spawner to watch for this wave's start rule.")]
-        public EnemySpawner otherSpawner;
-        [Min(0)]
-        public int otherWaveIndex;
-        [Tooltip("Spawn batches inside this wave. Each group spawns its Count enemies, then waits before the next group.")]
+        [Tooltip("Spawn groups for this wave. Leave empty and this spawner sits out.")]
         public SpawnGroup[] groups;
-        [Tooltip("Pause after a group finishes spawning before the next group in this wave. 0 uses the spawner default.")]
-        [Min(0)]
+
+        [Tooltip("Pause after a group finishes spawning, before the next group in this wave.")]
+        [Min(0f)]
         public float delayBetweenGroups;
+    }
+
+    // Legacy migration from the old step-based layout.
+    [Serializable]
+    struct LegacyWaveStep
+    {
+        public int spawnCount;
+        public float pauseAfter;
+    }
+
+    [Serializable]
+    struct LegacyWaveSlot
+    {
+        public LegacyWaveStep[] steps;
     }
 
     [Header("References")]
@@ -51,57 +54,84 @@ public class EnemySpawner : MonoBehaviour
 
     [Header("Waves")]
     [SerializeField] bool useWaves = true;
-    [SerializeField] SpawnWave[] waves =
+    [Tooltip("One entry per global wave. Empty Groups = this spawner does nothing that wave.")]
+    [FormerlySerializedAs("waveSlots")]
+    [SerializeField] SpawnerWave[] waves =
     {
-        new() { count = 3, startMode = WaveStartMode.AfterPreviousWave }
+        new()
+        {
+            groups = new[] { new SpawnGroup { count = 3 } },
+            delayBetweenGroups = 0f
+        }
     };
-    [Tooltip("Seconds between each spider spawned in the same group.")]
+    [Tooltip("Pause between each enemy inside the same group.")]
     [FormerlySerializedAs("spawnStagger")]
-    [SerializeField] float spawnDelayInWave = 5f;
-    [Tooltip("Default pause after a group finishes spawning before the next group in the same wave.")]
-    [SerializeField] float delayBetweenGroups = 10f;
-    [Tooltip("Pause after a wave is cleared before the next wave on this spawner.")]
-    [SerializeField] float delayBetweenWaves = 0.75f;
-    [SerializeField] bool loopWaves;
+    [FormerlySerializedAs("spawnDelayInWave")]
+    [SerializeField] float delayBetweenSpawns = 5f;
 
     [Header("Interval spawn (when Use Waves is off)")]
     [SerializeField] float interval = 3f;
     [SerializeField] int countPerSpawn = 1;
     [SerializeField] int maxAlive = 12;
 
+    [Header("Spawn feedback")]
+    [SerializeField] SpiderSpawnFx spawnFx;
+
+    SpiderGoalLine _goalLine;
+
+    [HideInInspector] [SerializeField] LegacyWaveSlot[] waveSlots;
+
     float _timer;
     readonly Dictionary<int, int> _waveAliveCounts = new();
-    readonly HashSet<int> _startedWaves = new();
-    readonly HashSet<int> _clearedWaves = new();
+    Coroutine _waveRoutine;
 
-    public bool HasStartedWave(int waveIndex) => _startedWaves.Contains(waveIndex);
-    public bool HasClearedWave(int waveIndex) => _clearedWaves.Contains(waveIndex);
+    public bool UseWaves => useWaves;
+    public int WaveSlotCount => waves != null ? waves.Length : 0;
+
+    void Awake()
+    {
+        if (spawnFx == null)
+            spawnFx = SpiderSpawnFx.Instance ?? FindAnyObjectByType<SpiderSpawnFx>();
+
+        if (!loopPath && walkPath != null)
+        {
+            _goalLine = GetComponent<SpiderGoalLine>();
+            if (_goalLine == null)
+                _goalLine = gameObject.AddComponent<SpiderGoalLine>();
+        }
+
+        if (useWaves)
+            WaveDirector.Instance?.Register(this);
+    }
 
     void Start()
     {
         if (useWaves)
         {
-            if (waves == null || waves.Length == 0)
-                return;
+            WaveDirector.Instance?.Register(this);
+            return;
+        }
 
-            for (var waveIndex = 0; waveIndex < waves.Length; waveIndex++)
-            {
-                var index = waveIndex;
-                StartCoroutine(WaveInstanceRoutine(index, waves[index]));
-            }
-        }
-        else
-        {
-            _timer = interval;
-        }
+        _timer = interval;
     }
 
     void OnDisable()
     {
-        _startedWaves.Clear();
-        _clearedWaves.Clear();
+        if (_waveRoutine != null)
+        {
+            StopCoroutine(_waveRoutine);
+            _waveRoutine = null;
+        }
+
         _waveAliveCounts.Clear();
     }
+
+#if UNITY_EDITOR
+    void OnValidate()
+    {
+        MigrateLegacySteps();
+    }
+#endif
 
     void Update()
     {
@@ -117,112 +147,106 @@ public class EnemySpawner : MonoBehaviour
             Spawn();
     }
 
-    IEnumerator WaveInstanceRoutine(int waveIndex, SpawnWave wave)
+    public void BeginWave(int waveIndex)
     {
-        do
-        {
-            yield return RunSingleWave(waveIndex, wave);
+        if (!useWaves)
+            return;
 
-            if (!loopWaves)
-                yield break;
+        if (_waveRoutine != null)
+            StopCoroutine(_waveRoutine);
 
-            if (delayBetweenWaves > 0f)
-                yield return new WaitForSeconds(delayBetweenWaves);
-        }
-        while (loopWaves);
+        _waveRoutine = StartCoroutine(RunWave(waveIndex));
     }
 
-    IEnumerator RunSingleWave(int waveIndex, SpawnWave wave)
+    IEnumerator RunWave(int waveIndex)
     {
-        yield return WaitForWaveStartCondition(waveIndex, wave);
-
-        if (waveIndex > 0 && wave.startMode == WaveStartMode.AfterPreviousWave && delayBetweenWaves > 0f)
-            yield return new WaitForSeconds(delayBetweenWaves);
-
-        MarkWaveStarted(waveIndex);
-
-        var groups = ResolveWaveGroups(wave);
-        if (groups.Length == 0)
+        if (!TryGetWave(waveIndex, out var wave) || wave.groups == null || wave.groups.Length == 0)
         {
-            MarkWaveCleared(waveIndex);
+            ReportWaveCleared(waveIndex);
             yield break;
         }
 
         _waveAliveCounts[waveIndex] = 0;
-        var groupDelay = wave.delayBetweenGroups > 0f ? wave.delayBetweenGroups : delayBetweenGroups;
 
-        for (var groupIndex = 0; groupIndex < groups.Length; groupIndex++)
+        for (var groupIndex = 0; groupIndex < wave.groups.Length; groupIndex++)
         {
-            var group = groups[groupIndex];
+            var group = wave.groups[groupIndex];
             if (group.count <= 0)
                 continue;
 
             for (var i = 0; i < group.count; i++)
             {
-                if (SpawnTracked(waveIndex) && spawnDelayInWave > 0f && i < group.count - 1)
-                    yield return new WaitForSeconds(spawnDelayInWave);
+                if (SpawnTracked(waveIndex) && delayBetweenSpawns > 0f && i < group.count - 1)
+                    yield return new WaitForSeconds(delayBetweenSpawns);
             }
 
-            if (groupIndex < groups.Length - 1 && groupDelay > 0f)
-                yield return new WaitForSeconds(groupDelay);
+            if (groupIndex < wave.groups.Length - 1 && wave.delayBetweenGroups > 0f)
+                yield return new WaitForSeconds(wave.delayBetweenGroups);
         }
 
         while (GetWaveAliveCount(waveIndex) > 0)
             yield return null;
 
-        MarkWaveCleared(waveIndex);
+        ReportWaveCleared(waveIndex);
     }
 
-    static SpawnGroup[] ResolveWaveGroups(SpawnWave wave)
+    bool TryGetWave(int waveIndex, out SpawnerWave wave)
     {
-        if (wave.groups != null && wave.groups.Length > 0)
-            return wave.groups;
+        wave = default;
+        if (waves == null || waveIndex < 0 || waveIndex >= waves.Length)
+            return false;
 
-        if (wave.count <= 0)
-            return System.Array.Empty<SpawnGroup>();
-
-        return new[] { new SpawnGroup { count = wave.count } };
+        wave = waves[waveIndex];
+        return true;
     }
 
-    IEnumerator WaitForWaveStartCondition(int waveIndex, SpawnWave wave)
+    void MigrateLegacySteps()
     {
-        switch (wave.startMode)
+        if (waveSlots == null || waveSlots.Length == 0)
+            return;
+
+        if (waves == null || waves.Length == 0)
+            waves = new SpawnerWave[waveSlots.Length];
+
+        for (var i = 0; i < waveSlots.Length; i++)
         {
-            case WaveStartMode.AfterPreviousWave:
-                if (waveIndex > 0)
+            var legacy = waveSlots[i].steps;
+            if (legacy == null || legacy.Length == 0)
+                continue;
+
+            if (i >= waves.Length)
+                Array.Resize(ref waves, i + 1);
+
+            if (waves[i].groups != null && waves[i].groups.Length > 0)
+                continue;
+
+            var groups = new SpawnGroup[legacy.Length];
+            for (var g = 0; g < legacy.Length; g++)
+                groups[g] = new SpawnGroup { count = Mathf.Max(1, legacy[g].spawnCount) };
+
+            var delayBetweenGroups = 0f;
+            for (var g = 0; g < legacy.Length - 1; g++)
+            {
+                if (legacy[g].pauseAfter > 0f)
                 {
-                    while (!HasClearedWave(waveIndex - 1))
-                        yield return null;
+                    delayBetweenGroups = legacy[g].pauseAfter;
+                    break;
                 }
+            }
 
-                yield break;
-
-            case WaveStartMode.WhenOtherSpawnerWaveClears:
-                if (wave.otherSpawner == null)
-                    yield break;
-
-                while (!wave.otherSpawner.HasClearedWave(wave.otherWaveIndex))
-                    yield return null;
-                yield break;
-
-            case WaveStartMode.WhenOtherSpawnerWaveStarts:
-                if (wave.otherSpawner == null)
-                    yield break;
-
-                while (!wave.otherSpawner.HasStartedWave(wave.otherWaveIndex))
-                    yield return null;
-                yield break;
+            waves[i] = new SpawnerWave
+            {
+                groups = groups,
+                delayBetweenGroups = delayBetweenGroups
+            };
         }
+
+        waveSlots = null;
     }
 
-    void MarkWaveStarted(int waveIndex)
+    void ReportWaveCleared(int waveIndex)
     {
-        _startedWaves.Add(waveIndex);
-    }
-
-    void MarkWaveCleared(int waveIndex)
-    {
-        _clearedWaves.Add(waveIndex);
+        WaveDirector.Instance?.NotifySpawnerWaveCleared(this, waveIndex);
     }
 
     int GetWaveAliveCount(int waveIndex)
@@ -288,7 +312,22 @@ public class EnemySpawner : MonoBehaviour
         }
 
         ConfigureGoalSpit(enemy, walk, straightWalk);
+        PlaySpawnFeedback(enemy, point.position);
         return enemy;
+    }
+
+    void PlaySpawnFeedback(GameObject enemy, Vector3 spawnPosition)
+    {
+        if (enemy.GetComponent<SpiderEnemy>() == null)
+            return;
+
+        var fx = spawnFx != null ? spawnFx : SpiderSpawnFx.Instance;
+        if (fx == null)
+            return;
+
+        var scale = enemy.transform.lossyScale;
+        var enemyScale = Mathf.Max(scale.x, scale.y, scale.z, 0.5f);
+        fx.Play(spawnPosition, enemyScale);
     }
 
     void ConfigureGoalSpit(GameObject enemy, WalkAlongPath walk, WalkToTarget straightWalk)
@@ -300,7 +339,7 @@ public class EnemySpawner : MonoBehaviour
         if (spit == null)
             spit = enemy.AddComponent<SpiderGoalSpit>();
 
-        spit.Configure(walk, straightWalk, ResolveSpitTargetPoint());
+        spit.Configure(walk, straightWalk, ResolveSpitTargetPoint(), _goalLine);
     }
 
     Vector3 ResolveSpitTargetPoint()

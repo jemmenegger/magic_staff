@@ -32,7 +32,7 @@ public static class OVRCustomGloveSetupEditor
     [MenuItem(MenuPathBoth)]
     static void SetupBothHandsInScene()
     {
-        var hands = Object.FindObjectsByType<OVRHand>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        var hands = Object.FindObjectsByType<OVRHand>(FindObjectsInactive.Include);
         if (hands.Length == 0)
         {
             EditorUtility.DisplayDialog("Custom Hand Setup", "No OVRHand components found in the open scene.", "OK");

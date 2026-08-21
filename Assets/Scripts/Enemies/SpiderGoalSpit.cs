@@ -5,6 +5,7 @@ using UnityEngine;
 /// When the spider reaches its walk goal, it settles to a halt and spits a glowing crystal
 /// along a precomputed arc toward a target point.
 /// </summary>
+[DefaultExecutionOrder(25)]
 public class SpiderGoalSpit : MonoBehaviour
 {
     [Header("Origin")]
@@ -14,12 +15,16 @@ public class SpiderGoalSpit : MonoBehaviour
     [Header("Settle")]
     [SerializeField] float legSettleSeconds = 0.32f;
     [SerializeField] float faceTargetSpeed = 6f;
+    [SerializeField] float spitSwayDegrees = 2.4f;
+    [SerializeField] float spitSwaySpeed = 1.05f;
+    [SerializeField] float spitBobAmount = 0.028f;
 
     [Header("Spit")]
     [SerializeField] float spitInterval = 2.1f;
     [SerializeField] float spitWindUpSeconds = 0.18f;
     [SerializeField] float spitSpeed = 7.5f;
     [SerializeField] float spitRadius = 0.045f;
+    [Tooltip("Legacy cap — spits always fly to the configured target; speed scales up for long shots.")]
     [SerializeField] float spitMaxRange = 14f;
     [SerializeField] float spitLifetime = 1.6f;
     [Tooltip("Peak height of the arc as a fraction of horizontal travel distance.")]
@@ -39,25 +44,44 @@ public class SpiderGoalSpit : MonoBehaviour
     [SerializeField] float spitMaxDistance = 18f;
     [SerializeField] Vector2 spitPitchRange = new(0.94f, 1.06f);
 
+    [Header("Impact")]
+    [SerializeField] AudioClip[] impactClips;
+    [SerializeField] float impactVolume = 0.78f;
+    [SerializeField] float impactMinDistance = 1.2f;
+    [SerializeField] float impactMaxDistance = 48f;
+    [Tooltip("Extra volume at long range so hits on the distant crystal stay audible.")]
+    [SerializeField] float impactFarBoost = 1.55f;
+    [Tooltip("Non-spatial mix played at the headset so crystal hits are always heard in VR.")]
+    [SerializeField] float playerImpactMix = 0.42f;
+    [SerializeField] Vector2 impactPitchRange = new(0.94f, 1.06f);
+
     WalkAlongPath _pathWalk;
     WalkToTarget _targetWalk;
     SpiderEnemy _spider;
+    SpiderGoalLine _goalLine;
     SpiderLegController _legs;
     SpiderIdleBoneWiggle _idleWiggle;
     Vector3 _spitTarget;
     bool _configured;
-    bool _halted;
+    bool _shooting;
+    float _swaySeed;
+    float _swayPhase;
     Coroutine _spitLoopRoutine;
     Material _spitMaterial;
 
-    public void Configure(WalkAlongPath pathWalk, WalkToTarget targetWalk, Vector3 spitTargetWorld)
+    public bool IsShooting => _shooting;
+
+    public void Configure(WalkAlongPath pathWalk, WalkToTarget targetWalk, Vector3 spitTargetWorld, SpiderGoalLine goalLine = null)
     {
         Unsubscribe();
         _pathWalk = pathWalk;
         _targetWalk = targetWalk;
         _spitTarget = spitTargetWorld;
+        _goalLine = goalLine;
         _configured = true;
-        _halted = false;
+        _shooting = false;
+
+        _goalLine?.Register(this, _pathWalk, _targetWalk);
 
         if (_pathWalk != null)
             _pathWalk.OnReachedEnd += HandleReachedGoal;
@@ -75,9 +99,25 @@ public class SpiderGoalSpit : MonoBehaviour
         _spider = GetComponent<SpiderEnemy>();
         _legs = GetComponent<SpiderLegController>();
         _idleWiggle = GetComponent<SpiderIdleBoneWiggle>();
+        _swaySeed = Random.Range(0f, 100f);
         EnsureSpitOrigin();
         PreloadSpitClips();
+        PreloadImpactClips();
         ApplySpiderScaleToSpit();
+    }
+
+    void LateUpdate()
+    {
+        if (!_shooting || (_spider != null && _spider.IsDead))
+            return;
+
+        ApplySpitSway();
+    }
+
+    void OnDestroy()
+    {
+        _goalLine?.Unregister(this);
+        Unsubscribe();
     }
 
     void ApplySpiderScaleToSpit()
@@ -102,11 +142,6 @@ public class SpiderGoalSpit : MonoBehaviour
         spitSpeed /= Mathf.Sqrt(scale);
     }
 
-    void OnDestroy()
-    {
-        Unsubscribe();
-    }
-
     void Unsubscribe()
     {
         if (_pathWalk != null)
@@ -128,20 +163,15 @@ public class SpiderGoalSpit : MonoBehaviour
 
     void HandleReachedGoal()
     {
-        if (!_configured || _halted || (_spider != null && _spider.IsDead))
+        if (!_configured || _shooting || (_spider != null && _spider.IsDead))
             return;
 
-        _halted = true;
-        StartCoroutine(HaltAndSpitRoutine());
+        _shooting = true;
+        StartCoroutine(BeginShootingRoutine());
     }
 
-    IEnumerator HaltAndSpitRoutine()
+    IEnumerator BeginShootingRoutine()
     {
-        if (_pathWalk != null)
-            _pathWalk.SetMovementSuspended(true);
-        if (_targetWalk != null)
-            _targetWalk.enabled = false;
-
         if (legSettleSeconds > 0f)
             yield return new WaitForSeconds(legSettleSeconds);
 
@@ -150,8 +180,6 @@ public class SpiderGoalSpit : MonoBehaviour
 
         if (_legs != null)
             _legs.enabled = false;
-        if (_idleWiggle != null)
-            _idleWiggle.enabled = false;
 
         FaceTarget();
 
@@ -159,6 +187,35 @@ public class SpiderGoalSpit : MonoBehaviour
             StopCoroutine(_spitLoopRoutine);
 
         _spitLoopRoutine = StartCoroutine(SpitLoopRoutine());
+    }
+
+    void ApplySpitSway()
+    {
+        var flat = _spitTarget - transform.position;
+        flat.y = 0f;
+        if (flat.sqrMagnitude < 1e-6f)
+            return;
+
+        var scale = SpellDrawSlowMotion.Scale;
+        _swayPhase += Time.deltaTime * spitSwaySpeed * scale;
+        var t = _swayPhase + _swaySeed;
+
+        var yaw = Mathf.Sin(t * 1.05f) * spitSwayDegrees;
+        var pitch = Mathf.Sin(t * 0.82f + 0.6f) * spitSwayDegrees * 0.35f;
+        var roll = Mathf.Cos(t * 0.93f) * spitSwayDegrees * 0.28f;
+        var desired = Quaternion.LookRotation(flat.normalized, Vector3.up);
+        transform.rotation = desired * Quaternion.Euler(pitch, yaw, roll);
+
+        if (spitBobAmount <= 1e-5f)
+            return;
+
+        var bob = Mathf.Sin(t * 1.2f) * spitBobAmount;
+        var right = transform.right;
+        right.y = 0f;
+        if (right.sqrMagnitude > 1e-6f)
+            right.Normalize();
+
+        transform.position += Vector3.up * bob * 0.35f + right * Mathf.Cos(t * 0.76f) * spitBobAmount * 0.45f;
     }
 
     void FaceTarget()
@@ -209,16 +266,13 @@ public class SpiderGoalSpit : MonoBehaviour
         if (toTarget.sqrMagnitude < 1e-6f)
             target = origin + transform.forward * 2f;
 
-        var distance = Vector3.Distance(origin, target);
-        if (distance > spitMaxRange)
-            target = origin + (target - origin).normalized * spitMaxRange;
-
         PlaySpitSound(origin);
 
         var projectile = CreateSpitVisual();
         var control = ComputeArcControlPoint(origin, target);
         var arcLength = EstimateQuadraticBezierLength(origin, control, target);
-        var flightDuration = arcLength / Mathf.Max(spitSpeed, 0.01f);
+        var travelSpeed = ResolveTravelSpeed(origin, target, arcLength);
+        var flightDuration = arcLength / travelSpeed;
         var elapsed = 0f;
 
         projectile.transform.SetPositionAndRotation(origin, Quaternion.LookRotation((control - origin).normalized));
@@ -246,7 +300,23 @@ public class SpiderGoalSpit : MonoBehaviour
         }
 
         projectile.transform.position = target;
+        PlayImpactSound(target);
         Destroy(projectile, spitLifetime);
+    }
+
+    float ResolveTravelSpeed(Vector3 origin, Vector3 target, float arcLength)
+    {
+        var horizontal = target - origin;
+        horizontal.y = 0f;
+        var horizontalDistance = horizontal.magnitude;
+
+        if (spitMaxRange > 0f && horizontalDistance > spitMaxRange)
+        {
+            var rangeScale = horizontalDistance / spitMaxRange;
+            return spitSpeed * Mathf.Max(1f, Mathf.Sqrt(rangeScale));
+        }
+
+        return Mathf.Max(spitSpeed, 0.01f);
     }
 
     Vector3 ComputeArcControlPoint(Vector3 origin, Vector3 target)
@@ -341,12 +411,22 @@ public class SpiderGoalSpit : MonoBehaviour
 
     void PreloadSpitClips()
     {
-        if (spitClips == null)
+        PreloadClips(spitClips);
+    }
+
+    void PreloadImpactClips()
+    {
+        PreloadClips(impactClips);
+    }
+
+    static void PreloadClips(AudioClip[] clips)
+    {
+        if (clips == null)
             return;
 
-        for (var i = 0; i < spitClips.Length; i++)
+        for (var i = 0; i < clips.Length; i++)
         {
-            var clip = spitClips[i];
+            var clip = clips[i];
             if (clip != null && clip.loadState != AudioDataLoadState.Loaded)
                 clip.LoadAudioData();
         }
@@ -354,18 +434,7 @@ public class SpiderGoalSpit : MonoBehaviour
 
     AudioClip PickRandomSpitClip()
     {
-        if (spitClips == null || spitClips.Length == 0)
-            return null;
-
-        var start = UnityEngine.Random.Range(0, spitClips.Length);
-        for (var i = 0; i < spitClips.Length; i++)
-        {
-            var clip = spitClips[(start + i) % spitClips.Length];
-            if (clip != null)
-                return clip;
-        }
-
-        return null;
+        return PickRandomClip(spitClips);
     }
 
     void PlaySpitSound(Vector3 position)
@@ -394,5 +463,107 @@ public class SpiderGoalSpit : MonoBehaviour
         source.Play();
 
         Destroy(go, SpellDrawSlowMotionAudio.OneShotLifetime(clip, pitch, 0.1f));
+    }
+
+    AudioClip PickRandomImpactClip()
+    {
+        return PickRandomClip(impactClips);
+    }
+
+    static AudioClip PickRandomClip(AudioClip[] clips)
+    {
+        if (clips == null || clips.Length == 0)
+            return null;
+
+        var start = UnityEngine.Random.Range(0, clips.Length);
+        for (var i = 0; i < clips.Length; i++)
+        {
+            var clip = clips[(start + i) % clips.Length];
+            if (clip != null)
+                return clip;
+        }
+
+        return null;
+    }
+
+    void PlayImpactSound(Vector3 position)
+    {
+        var clip = PickRandomImpactClip();
+        if (clip == null)
+            return;
+
+        if (clip.loadState != AudioDataLoadState.Loaded)
+            clip.LoadAudioData();
+
+        var pitch = Random.Range(impactPitchRange.x, impactPitchRange.y);
+        var spatialVolume = ComputeImpactVolume(position);
+        SpawnImpactSource(position, clip, spatialVolume, pitch, spatialBlend: 1f, spatialize: true);
+
+        if (playerImpactMix <= 0.01f)
+            return;
+
+        var listener = ResolveListenerTransform();
+        if (listener == null)
+            return;
+
+        SpawnImpactSource(
+            listener.position,
+            clip,
+            spatialVolume * playerImpactMix,
+            pitch,
+            spatialBlend: 0f,
+            spatialize: false);
+    }
+
+    float ComputeImpactVolume(Vector3 position)
+    {
+        var listener = ResolveListenerTransform();
+        if (listener == null)
+            return impactVolume;
+
+        var dist = Vector3.Distance(position, listener.position);
+        var distanceMul = Mathf.Lerp(1f, impactFarBoost, Mathf.InverseLerp(impactMinDistance, impactMaxDistance, dist));
+        return impactVolume * distanceMul;
+    }
+
+    void SpawnImpactSource(
+        Vector3 position,
+        AudioClip clip,
+        float volume,
+        float pitch,
+        float spatialBlend,
+        bool spatialize)
+    {
+        var go = new GameObject(spatialBlend >= 0.99f ? "SpiderSpitImpactSfx" : "SpiderSpitImpactHeadMix");
+        go.transform.position = position;
+
+        var source = go.AddComponent<AudioSource>();
+        source.clip = clip;
+        source.volume = volume;
+        source.pitch = pitch;
+        source.spatialBlend = spatialBlend;
+        source.spatialize = spatialize;
+        source.spread = spatialBlend >= 0.99f ? 16f : 0f;
+        source.rolloffMode = AudioRolloffMode.Logarithmic;
+        source.minDistance = impactMinDistance;
+        source.maxDistance = impactMaxDistance;
+        source.dopplerLevel = 0f;
+        source.playOnAwake = false;
+
+        if (spatialBlend >= 0.99f && SpellDrawSlowMotion.IsActive)
+            SpellDrawSlowMotionAudio.ConfigureSpatialOneShot(go, source, impactPitchRange);
+
+        source.Play();
+        Destroy(go, SpellDrawSlowMotionAudio.OneShotLifetime(clip, source.pitch, 0.12f));
+    }
+
+    static Transform ResolveListenerTransform()
+    {
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>();
+        if (rig != null && rig.centerEyeAnchor != null)
+            return rig.centerEyeAnchor;
+
+        var listener = Object.FindAnyObjectByType<AudioListener>();
+        return listener != null ? listener.transform : null;
     }
 }

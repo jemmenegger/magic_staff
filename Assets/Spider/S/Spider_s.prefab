@@ -401,6 +401,7 @@ GameObject:
   - component: {fileID: 982620687159957378}
   - component: {fileID: 6396401146268842419}
   - component: {fileID: 7943091850198564662}
+  - component: {fileID: 6396401146268842420}
   m_Layer: 0
   m_Name: Spider_s
   m_TagString: Untagged
@@ -542,7 +543,7 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 16b4684010b437d44b41df2b86885bb1, type: 3}
   - {fileID: 8300000, guid: f27c459eda8225448b2cea18ae5c34ba, type: 3}
   - {fileID: 8300000, guid: fb808f090c7147942b4a994b1ffe034a, type: 3}
-  stepVolume: 0.28
+  stepVolume: 0.16
   stepMinDistance: 0.4
   stepMaxDistance: 12
   stepPitchRange: {x: 0.92, y: 1.08}
@@ -595,10 +596,10 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.42
-  m_Height: 0.95
-  m_Direction: 1
-  m_Center: {x: 0, y: 0.12, z: 0}
+  m_Radius: 0.57
+  m_Height: 1.78
+  m_Direction: 2
+  m_Center: {x: 0, y: 0.21, z: -0.36}
 --- !u!114 &6396401146268842419
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -613,6 +614,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpiderEnemy
   puffOrigin: {fileID: 0}
   smokeMaterial: {fileID: 2100000, guid: e2b18a2ebe3408c4dba0574668732e34, type: 2}
+  maxHealth: 1
+  hitClips: []
+  hitVolume: 0.95
+  hitMinDistance: 1
+  hitMaxDistance: 22
+  audioVolumeScale: 1
+  spawnHitSmoke: 1
   squishClips:
   - {fileID: 8300000, guid: 5378f1bb736758a49ac657e05dd9c2f3, type: 3}
   - {fileID: 8300000, guid: 4cafe5fced2c85745911cf0877da6883, type: 3}
@@ -623,6 +631,7 @@ MonoBehaviour:
   squishMaxDistance: 24
   hideDelay: 0.06
   puffLifetime: 1.35
+  deathPuffScale: 1
   floorSplashColor: {r: 0.48, g: 0.96, b: 0.82, a: 0.52}
   floorSplashRadius: 0.78
   floorSplashLifetime: 26
@@ -654,6 +663,7 @@ MonoBehaviour:
   crystalEmissionBoost: 2.05
   scaleProjectileWithSpider: 1
   smallSpiderScaleThreshold: 0.92
+  largeSpiderScaleThreshold: 1.15
   spitClips:
   - {fileID: 8300000, guid: d07fa4da5e6473d4b8caf392ed9d30f1, type: 3}
   - {fileID: 8300000, guid: 12f1dd4ac79f7ab4fb05666b33040123, type: 3}
@@ -663,6 +673,51 @@ MonoBehaviour:
   spitMinDistance: 0.8
   spitMaxDistance: 18
   spitPitchRange: {x: 0.94, y: 1.06}
+  impactClips:
+  - {fileID: 8300000, guid: 473af7dfc2175494ab878fff78c1ee01, type: 3}
+  - {fileID: 8300000, guid: 5f5a5602a2f517047bf3c6457f97001a, type: 3}
+  - {fileID: 8300000, guid: b46c3296786968d428e7c9b2a017725d, type: 3}
+  - {fileID: 8300000, guid: ff36e6094c840184485b583113363e67, type: 3}
+  - {fileID: 8300000, guid: 6089a4dc368e3a14c84ff7ba42b9b7cf, type: 3}
+  impactVolume: 0.78
+  impactMinDistance: 1.2
+  impactMaxDistance: 48
+  impactFarBoost: 1.55
+  playerImpactMix: 0.42
+  impactPitchRange: {x: 0.94, y: 1.06}
+--- !u!114 &6396401146268842420
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4240780664664393892}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e3f4a5b6c7d8901234567890abcdef01, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpiderIdleVocals
+  vocalClips:
+  - {fileID: 8300000, guid: fd0baff6ac7302c42a8b9e19b5520e1a, type: 3}
+  - {fileID: 8300000, guid: 84d4eec4805c9fb45b86f0175cfc89e4, type: 3}
+  - {fileID: 8300000, guid: d098d2671f354144faff566325e84a2f, type: 3}
+  - {fileID: 8300000, guid: b152a3658296cae429a6db129bde8e51, type: 3}
+  - {fileID: 8300000, guid: c6f12e68a7d6e5445a2554a1b3163300, type: 3}
+  - {fileID: 8300000, guid: 69f0ae1893a9e614a9e0fa3abefe9ca8, type: 3}
+  - {fileID: 8300000, guid: 80c181d0ae645c9409f4491091473317, type: 3}
+  - {fileID: 8300000, guid: d242e339697d7f64e998107f86bbb618, type: 3}
+  - {fileID: 8300000, guid: 784714d6b2f22774fa6f15cec166f39c, type: 3}
+  - {fileID: 8300000, guid: f7bec718fa198c748a16d579d4e1ed7f, type: 3}
+  - {fileID: 8300000, guid: a3684c462793e654aad95288dfc64f69, type: 3}
+  minInterval: 5
+  maxInterval: 12
+  playChance: 0.85
+  startDelayRange: {x: 0.8, y: 4}
+  volume: 0.55
+  minDistance: 0.9
+  maxDistance: 20
+  pitchRange: {x: 0.92, y: 1.08}
+  volumeScale: 1
 --- !u!1 &4293944301667248475
 GameObject:
   m_ObjectHideFlags: 0

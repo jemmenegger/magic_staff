@@ -179,35 +179,24 @@ public sealed class SpiderLeg
 
     bool RaycastGroundAtPoint(Vector3 samplePoint, out Vector3 groundPoint)
     {
-        groundPoint = samplePoint;
-        var origin = samplePoint + Vector3.up * _raycastHeight;
-        if (Physics.Raycast(
-                origin,
-                Vector3.down,
-                out var hit,
-                _raycastHeight + _raycastDistance,
-                _groundLayer,
-                QueryTriggerInteraction.Ignore))
-        {
-            groundPoint = hit.point;
-            return true;
-        }
-
-        return false;
+        return SpiderGroundQuery.TryGetGroundPoint(
+            samplePoint,
+            _raycastHeight,
+            _raycastDistance,
+            _groundLayer,
+            out groundPoint);
     }
 
     Vector3 RaycastGroundAt(Vector3 horizontalPoint, float fallbackY)
     {
-        var origin = horizontalPoint + Vector3.up * _raycastHeight;
-        if (Physics.Raycast(
-                origin,
-                Vector3.down,
-                out var hit,
-                _raycastHeight + _raycastDistance,
+        if (SpiderGroundQuery.TryGetGroundPoint(
+                horizontalPoint,
+                _raycastHeight,
+                _raycastDistance,
                 _groundLayer,
-                QueryTriggerInteraction.Ignore))
+                out var ground))
         {
-            return hit.point;
+            return ground;
         }
 
         horizontalPoint.y = fallbackY;

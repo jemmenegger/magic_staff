@@ -27,10 +27,24 @@ public class WalkAlongPath : MonoBehaviour
     bool _lateralOffsetAssigned;
     bool _movementSuspended;
     bool _reachedEnd;
+    float _queueHoldFromEnd;
 
     public bool IsMovementSuspended => _movementSuspended;
     public bool HasReachedEnd => _reachedEnd;
+    public float QueueHoldFromEnd => _queueHoldFromEnd;
     public event System.Action OnReachedEnd;
+
+    public void SetQueueHoldFromEnd(float holdFromEnd)
+    {
+        var previous = _queueHoldFromEnd;
+        _queueHoldFromEnd = Mathf.Max(0f, holdFromEnd);
+
+        if (_queueHoldFromEnd + 0.05f < previous)
+        {
+            _reachedEnd = false;
+            _movementSuspended = false;
+        }
+    }
 
     public void SetMovementSuspended(bool suspended)
     {
@@ -98,11 +112,13 @@ public class WalkAlongPath : MonoBehaviour
 
         if (loop)
             _distanceAlongPath = WrapDistance(_distanceAlongPath);
-        else if (_distanceAlongPath > path.Length)
-            _distanceAlongPath = path.Length;
-
-        if (!loop && !_reachedEnd && _distanceAlongPath >= path.Length - 0.02f)
-            NotifyReachedEnd();
+        else
+        {
+            var maxDistance = GetMaxAllowedDistance();
+            _distanceAlongPath = Mathf.Min(_distanceAlongPath, maxDistance);
+            if (!_reachedEnd && _distanceAlongPath >= maxDistance - 0.02f)
+                NotifyReachedEnd();
+        }
 
         var pos = path.GetPointAtDistance(_distanceAlongPath);
         var dir = path.GetDirectionAtDistance(_distanceAlongPath, lookAheadDistance);
@@ -123,8 +139,15 @@ public class WalkAlongPath : MonoBehaviour
     void NotifyReachedEnd()
     {
         _reachedEnd = true;
-        SetMovementSuspended(true);
         OnReachedEnd?.Invoke();
+    }
+
+    float GetMaxAllowedDistance()
+    {
+        if (path == null)
+            return 0f;
+
+        return Mathf.Max(0f, path.Length - _queueHoldFromEnd);
     }
 
     float WrapDistance(float distance)

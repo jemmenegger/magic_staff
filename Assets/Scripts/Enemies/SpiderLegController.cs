@@ -75,19 +75,17 @@ public class SpiderLegController : MonoBehaviour
     [Header("Footsteps")]
     [SerializeField] bool playFootsteps = true;
     [SerializeField] AudioClip[] stepClips;
-    [SerializeField] float stepVolume = 0.28f;
+    [SerializeField] float stepVolume = 0.16f;
     [SerializeField] float stepMinDistance = 0.4f;
     [SerializeField] float stepMaxDistance = 12f;
     [SerializeField] Vector2 stepPitchRange = new(0.92f, 1.08f);
 
     [Header("Gizmos")]
     [SerializeField] bool drawGizmos = true;
+    [SerializeField] float gizmoMarkerRadius = 0.08f;
     [SerializeField] Color homeColor = new(0.2f, 0.85f, 1f, 0.9f);
     [SerializeField] Color plantedColor = new(0.3f, 1f, 0.35f, 0.9f);
-    [SerializeField] Color desiredColor = new(1f, 0.85f, 0.2f, 0.9f);
-    [SerializeField] Color landingColor = new(0.55f, 1f, 0.55f, 0.9f);
     [SerializeField] Color steppingColor = new(1f, 0.45f, 0.2f, 0.9f);
-    [SerializeField] Color dragColor = new(1f, 0.25f, 0.25f, 0.85f);
 
     readonly List<SpiderLeg> _runtimeLegs = new();
     readonly List<SpiderLeg> _stepCandidates = new();
@@ -448,7 +446,8 @@ public class SpiderLegController : MonoBehaviour
                 if (setup.home == null)
                     continue;
 
-                DrawHomePreview(setup.home.position, GetGroupSettings(setup).stepDistance);
+                Gizmos.color = homeColor;
+                Gizmos.DrawWireSphere(setup.home.position, gizmoMarkerRadius);
             }
 
             return;
@@ -458,98 +457,16 @@ public class SpiderLegController : MonoBehaviour
             DrawLegGizmos(_runtimeLegs[i].GetGizmoData());
     }
 
-    float MarkerRadius(float stepDistance, float scale) =>
-        Mathf.Max(0.06f, stepDistance * scale);
-
-    void DrawHomePreview(Vector3 homePos, float stepDistance)
-    {
-        var homeRadius = MarkerRadius(stepDistance, 0.12f);
-        var landingRadius = MarkerRadius(stepDistance, 0.15f);
-
-        Gizmos.color = homeColor;
-        Gizmos.DrawWireSphere(homePos, homeRadius);
-
-        var origin = homePos + Vector3.up * raycastHeight;
-        Gizmos.color = desiredColor;
-        Gizmos.DrawLine(origin, origin + Vector3.down * raycastDistance);
-
-        if (Physics.Raycast(
-                origin,
-                Vector3.down,
-                out var hit,
-                raycastHeight + raycastDistance,
-                groundLayer,
-                QueryTriggerInteraction.Ignore))
-        {
-            Gizmos.color = desiredColor;
-            Gizmos.DrawWireSphere(hit.point, stepDistance);
-            Gizmos.DrawSphere(hit.point, landingRadius * 0.35f);
-        }
-    }
-
-    static float HorizontalDistance(Vector3 a, Vector3 b)
-    {
-        a.y = 0f;
-        b.y = 0f;
-        return Vector3.Distance(a, b);
-    }
-
     void DrawLegGizmos(SpiderLegGizmoData data)
     {
-        var homeRadius = MarkerRadius(data.StepDistance, 0.12f);
-        var plantedRadius = MarkerRadius(data.StepDistance, 0.15f);
-        var landingRadius = MarkerRadius(data.StepDistance, 0.15f);
+        var radius = gizmoMarkerRadius;
 
         Gizmos.color = homeColor;
-        Gizmos.DrawWireSphere(data.HomePosition, homeRadius);
+        Gizmos.DrawWireSphere(data.HomePosition, radius);
 
-        Gizmos.color = desiredColor;
-        Gizmos.DrawLine(data.HomePosition, data.DesiredGround);
-
-        if (data.HasGroundHit)
-        {
-            Gizmos.color = desiredColor;
-            Gizmos.DrawWireSphere(data.DesiredGround, data.StepDistance);
-            Gizmos.DrawSphere(data.DesiredGround, landingRadius * 0.35f);
-        }
-
+        var footPos = data.Stepping ? data.TargetPosition : data.PlantedPosition;
         Gizmos.color = data.Stepping ? steppingColor : plantedColor;
-        Gizmos.DrawWireSphere(data.PlantedPosition, plantedRadius);
-        Gizmos.DrawLine(data.PlantedPosition, data.TargetPosition);
-
-        if (!data.Stepping && data.DragDistance > 0.01f)
-        {
-            Gizmos.color = dragColor;
-            Gizmos.DrawLine(data.PlantedPosition, data.DesiredGround);
-        }
-
-        if (!data.Stepping && data.DragDistance > data.StepDistance)
-        {
-            Gizmos.color = landingColor;
-            Gizmos.DrawWireSphere(data.StepLanding, landingRadius);
-            Gizmos.DrawLine(data.DesiredGround, data.StepLanding);
-
-            if (data.LandingForwardOffset > 0.01f && TryGetWalkDir(data, out var walkDir))
-            {
-                Gizmos.color = steppingColor;
-                Gizmos.DrawWireSphere(
-                    data.DesiredGround + walkDir * data.StepDistance,
-                    landingRadius * 0.5f);
-            }
-        }
-    }
-
-    static bool TryGetWalkDir(SpiderLegGizmoData data, out Vector3 walkDir)
-    {
-        var delta = data.StepLanding - data.DesiredGround;
-        delta.y = 0f;
-        if (delta.sqrMagnitude < 1e-6f)
-        {
-            walkDir = default;
-            return false;
-        }
-
-        walkDir = delta.normalized;
-        return true;
+        Gizmos.DrawWireSphere(footPos, radius);
+        Gizmos.DrawLine(data.HomePosition, footPos);
     }
 }

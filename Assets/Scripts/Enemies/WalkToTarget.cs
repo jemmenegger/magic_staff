@@ -8,9 +8,25 @@ public class WalkToTarget : MonoBehaviour
     [SerializeField] float speed = 1f;
 
     bool _reachedGoal;
+    bool _movementSuspended;
+    float _queueHoldFromGoal;
 
     public bool HasReachedGoal => _reachedGoal;
     public event System.Action OnReachedGoal;
+
+    public void SetMovementSuspended(bool suspended)
+    {
+        _movementSuspended = suspended;
+    }
+
+    public void SetQueueHoldFromGoal(float holdFromGoal)
+    {
+        var previous = _queueHoldFromGoal;
+        _queueHoldFromGoal = Mathf.Max(0f, holdFromGoal);
+
+        if (_queueHoldFromGoal + 0.05f < previous)
+            _reachedGoal = false;
+    }
 
     public void SetGoal(Transform goal, float moveSpeed)
     {
@@ -21,7 +37,7 @@ public class WalkToTarget : MonoBehaviour
 
     void Update()
     {
-        if (target == null || speed <= 0f)
+        if (_movementSuspended || target == null || speed <= 0f)
             return;
 
         var pos = transform.position;
@@ -30,18 +46,32 @@ public class WalkToTarget : MonoBehaviour
 
         var toGoal = goal - pos;
         toGoal.y = 0f;
-        if (toGoal.sqrMagnitude < 0.0004f)
+        var distance = toGoal.magnitude;
+        if (distance < 1e-6f)
         {
-            if (!_reachedGoal)
-            {
-                _reachedGoal = true;
-                OnReachedGoal?.Invoke();
-            }
-
+            NotifyReachedGoal();
             return;
         }
 
-        transform.position = Vector3.MoveTowards(pos, goal, speed * Time.deltaTime);
-        transform.rotation = Quaternion.LookRotation(toGoal.normalized, Vector3.up);
+        if (distance <= _queueHoldFromGoal + 0.02f)
+        {
+            NotifyReachedGoal();
+            return;
+        }
+
+        var direction = toGoal / distance;
+        var stopDistance = Mathf.Max(0f, distance - _queueHoldFromGoal);
+        var step = speed * Time.deltaTime * SpellDrawSlowMotion.Scale;
+        transform.position = pos + direction * Mathf.Min(step, stopDistance);
+        transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
+    }
+
+    void NotifyReachedGoal()
+    {
+        if (_reachedGoal)
+            return;
+
+        _reachedGoal = true;
+        OnReachedGoal?.Invoke();
     }
 }

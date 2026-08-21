@@ -9,6 +9,9 @@ public class SpiderWalkPath : MonoBehaviour
     [SerializeField] bool loop;
     [SerializeField] int segmentsPerCurve = 20;
     [SerializeField] bool snapSamplesToGround = true;
+    [Tooltip("When ground snap is on, ignore tiny height differences between samples (stops bobbing on flat floors).")]
+    [SerializeField] bool flattenSmallHeightSteps = true;
+    [SerializeField] float flatHeightThreshold = 0.04f;
     [SerializeField] float raycastHeight = 1f;
     [SerializeField] float raycastDistance = 4f;
     [SerializeField] LayerMask groundLayer = ~0;
@@ -120,6 +123,13 @@ public class SpiderWalkPath : MonoBehaviour
         if (snapSamplesToGround)
             point = SnapToGround(point);
 
+        if (_sampledPoints.Count > 0 && flattenSmallHeightSteps)
+        {
+            var previousY = _sampledPoints[^1].y;
+            if (Mathf.Abs(point.y - previousY) <= flatHeightThreshold)
+                point.y = previousY;
+        }
+
         if (_sampledPoints.Count > 0)
             _totalLength += Vector3.Distance(_sampledPoints[^1], point);
 
@@ -129,11 +139,7 @@ public class SpiderWalkPath : MonoBehaviour
 
     Vector3 SnapToGround(Vector3 point)
     {
-        var origin = point + Vector3.up * raycastHeight;
-        if (Physics.Raycast(origin, Vector3.down, out var hit, raycastHeight + raycastDistance, groundLayer, QueryTriggerInteraction.Ignore))
-            return hit.point;
-
-        return point;
+        return SpiderGroundQuery.SnapToGround(point, raycastHeight, raycastDistance, groundLayer);
     }
 
     Vector3 GetWaypointPosition(int index)
@@ -274,7 +280,7 @@ public class SpiderWalkPath : MonoBehaviour
 
     void OnDrawGizmos()
     {
-        if (!drawPath)
+        if (!drawPath || Application.isPlaying)
             return;
 
         DrawPathGizmos();

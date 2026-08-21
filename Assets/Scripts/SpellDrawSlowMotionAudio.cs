@@ -20,7 +20,7 @@ public static class SpellDrawSlowMotionAudio
         get
         {
             if (_ambient == null)
-                _ambient = Object.FindFirstObjectByType<StaffAmbientAudio>();
+                _ambient = Object.FindAnyObjectByType<StaffAmbientAudio>();
 
             return _ambient;
         }

@@ -10,7 +10,8 @@ using UnityEngine;
 
 /// <summary>
 /// Voice workflow:
-/// "Unveil" arms drawing (crystal stays dim).
+/// "Begin" starts wave 1 + background music (once).
+/// "Unveil" (or Wit mishears: "available") arms drawing (crystal stays dim).
 /// "eclipse of the seven skies" while drawing an infinity symbol queues eclipse.
 /// "astral implosion" while drawing a spiral queues astral.
 /// Shape completion applies crystal light + ding (enhanced only).
@@ -24,9 +25,13 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] StaffGloveGemCooldown eclipseCooldown;
     [SerializeField] StaffGloveGemCooldown astralCooldown;
 
+    [Header("Begin combat (once — starts wave 1 + music)")]
+    [SerializeField] string beginIntents = "begin";
+    [SerializeField] string beginKeywords = "begin";
+
     [Header("Unveil (arm drawing — no crystal glow yet)")]
-    [SerializeField] string armIntents = "unveil,invoke";
-    [SerializeField] string armKeywords = "unveil,invoke";
+    [SerializeField] string armIntents = "unveil,invoke,available,unavailable";
+    [SerializeField] string armKeywords = "unveil,invoke,available,unavailable";
 
     [Header("Eclipse of the seven skies (say while drawing ∞)")]
     [SerializeField] string eclipseIntents = "eclipse_of_the_seven_skies,eclipse";
@@ -46,6 +51,7 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] bool allowLeftControllerXTest = true;
     [SerializeField] bool allowLeftControllerYTest = true;
     [SerializeField] bool allowRightControllerYTest = true;
+    [SerializeField] bool allowRightControllerXTest = true;
 
     string _status = "Voice not ready";
     string _lastHeard = "";
@@ -53,9 +59,13 @@ public class StaffVoiceSummon : MonoBehaviour
     string _lastVoiceAction = "—";
     float _reactivateAt;
     float _lastArmTime = -999f;
+    float _lastBeginTime = -999f;
     float _lastEclipseTime = -999f;
     float _lastAstralTime = -999f;
+    bool _beginTriggered;
     Coroutine _bootCoroutine;
+    string[] _beginIntentList;
+    string[] _beginKeywordList;
     string[] _armIntentList;
     string[] _armKeywordList;
     string[] _eclipseIntentList;
@@ -91,6 +101,8 @@ public class StaffVoiceSummon : MonoBehaviour
             }
         }
 
+        _beginIntentList = SplitTokens(beginIntents);
+        _beginKeywordList = SplitTokens(beginKeywords);
         _armIntentList = SplitTokens(armIntents);
         _armKeywordList = SplitTokens(armKeywords);
         _eclipseIntentList = SplitTokens(eclipseIntents);
@@ -207,6 +219,12 @@ public class StaffVoiceSummon : MonoBehaviour
             && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.RTouch))
         {
             TriggerAstral("Right Y test");
+        }
+
+        if (allowRightControllerXTest
+            && OVRInput.GetDown(OVRInput.Button.One, OVRInput.Controller.RTouch))
+        {
+            TriggerBegin("Right X test");
         }
     }
 
@@ -326,6 +344,12 @@ public class StaffVoiceSummon : MonoBehaviour
         var intent = response.GetIntentName();
         _lastIntent = string.IsNullOrEmpty(intent) ? "(none)" : intent;
 
+        if (MatchesAnyIntent(intent, _beginIntentList))
+        {
+            TriggerBegin($"Intent \"{intent}\"");
+            return;
+        }
+
         if (MatchesAnyIntent(intent, _armIntentList))
         {
             TriggerArmDrawing($"Intent \"{intent}\"");
@@ -354,6 +378,12 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
 
         _lastHeard = text.Trim();
+
+        if (ContainsAnyKeyword(text, _beginKeywordList))
+        {
+            TriggerBegin($"Heard \"{_lastHeard}\"");
+            return;
+        }
 
         if (ContainsAnyKeyword(text, _armKeywordList))
         {
@@ -412,6 +442,33 @@ public class StaffVoiceSummon : MonoBehaviour
         }
 
         return false;
+    }
+
+    void TriggerBegin(string reason)
+    {
+        if (_beginTriggered)
+        {
+            _lastVoiceAction = "Begin ignored (already started)";
+            return;
+        }
+
+        if (Time.time - _lastBeginTime < 0.75f)
+            return;
+        _lastBeginTime = Time.time;
+
+        var director = WaveDirector.Instance ?? FindAnyObjectByType<WaveDirector>();
+        if (director == null || !director.TryBeginWaves())
+        {
+            _lastVoiceAction = "Begin failed (no WaveDirector?)";
+            return;
+        }
+
+        _beginTriggered = true;
+        _status = "Combat begun";
+        _lastVoiceAction = $"Begin OK ({reason})";
+#if UNITY_EDITOR
+        Debug.Log($"StaffVoiceSummon: {reason} — waves started", this);
+#endif
     }
 
     void TriggerArmDrawing(string reason)

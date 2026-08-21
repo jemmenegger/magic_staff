@@ -144,7 +144,6 @@ public class StaffCrystalSpell : MonoBehaviour
     readonly List<CrystalMaterialSlot> _crystalSlots = new();
     AudioSource _audio;
     Coroutine _activeRoutine;
-    Coroutine _burstRoutine;
     Coroutine _previewRoutine;
     Coroutine _cancelRoutine;
     string _status = "Stage 1 (dim)";
@@ -821,7 +820,6 @@ public class StaffCrystalSpell : MonoBehaviour
 
         Destroy(go);
         Destroy(mat);
-        _burstRoutine = null;
     }
 
     static Material CreateBurstMaterial()

@@ -94,6 +94,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
     readonly List<TrailPoint> _points = new();
     readonly List<Vector3> _detectScratch = new();
+    readonly Dictionary<TrailDrawState, Gradient> _lineGradients = new();
     TrailRenderer _trail;
     ParticleSystem _sparkles;
     Material _lineMaterial;
@@ -107,6 +108,10 @@ public class StaffSpellDrawer : MonoBehaviour
     bool _drawingLoopActive;
     bool _emitting;
     bool _trailBaseConfigured;
+    bool _trailSessionActive;
+    bool _trailWarmedUp;
+    TrailDrawState _appliedGradientState = (TrailDrawState)(-1);
+    Coroutine _armRoutine;
     string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
@@ -145,6 +150,8 @@ public class StaffSpellDrawer : MonoBehaviour
         markerProjectile ??= GetComponent<StaffMarkerProjectile>();
 
         BuildVisuals();
+        CacheLineGradients();
+        WarmupDrawingSystems();
         SetEmitting(false);
     }
 
@@ -155,11 +162,26 @@ public class StaffSpellDrawer : MonoBehaviour
         _trailDrawState = TrailDrawState.Default;
         _status = "Draw ∞ or spiral!";
         _points.Clear();
+
+        if (_armRoutine != null)
+            StopCoroutine(_armRoutine);
+
+        _armRoutine = StartCoroutine(ArmDrawingRoutine());
+    }
+
+    IEnumerator ArmDrawingRoutine()
+    {
+        SetEmitting(false);
         ClearVisuals();
-        ApplyTrailLook();
+        _appliedGradientState = (TrailDrawState)(-1);
+        ApplyTrailSessionLook(_trailDrawState);
         SetEmitting(true);
+        _trailSessionActive = true;
+
         StartDrawingLoop();
         SpellDrawSlowMotion.SetActive(true, enemySlowScale);
+        _armRoutine = null;
+        yield break;
     }
 
     public void SetEclipseQueued()
@@ -175,7 +197,7 @@ public class StaffSpellDrawer : MonoBehaviour
         _status = "Eclipse heard — finish ∞!";
         crystalSpell?.NotifyEclipseQueued();
         eclipseCooldown?.NotifySpellQueued();
-        ApplyTrailLook();
+        ApplyTrailHintTint();
     }
 
     public void SetAstralQueued()
@@ -191,7 +213,7 @@ public class StaffSpellDrawer : MonoBehaviour
         _status = "Astral heard — finish spiral!";
         crystalSpell?.NotifyAstralQueued();
         astralCooldown?.NotifySpellQueued();
-        ApplyTrailLook();
+        ApplyTrailHintTint();
     }
 
     void LateUpdate()
@@ -201,16 +223,29 @@ public class StaffSpellDrawer : MonoBehaviour
 
         if (requireVoiceArm && !IsDrawingArmed)
         {
+            if (_armRoutine != null)
+            {
+                StopCoroutine(_armRoutine);
+                _armRoutine = null;
+            }
+
             var hadQueuedEnhancement = _queuedEnhancement != QueuedEnhancement.None;
             if (hadQueuedEnhancement)
+            {
                 CancelFailedSummon("Draw window ended");
-
-            StopDrawingLoop();
-            _status = "Say \"Unveil\"";
-            SetEmitting(false);
-            if (!hadQueuedEnhancement)
+            }
+            else
+            {
+                StopDrawingLoop();
+                _status = "Say \"Unveil\"";
+                if (_trailSessionActive || _emitting)
+                    EndTrailSession();
+                else
+                    SetEmitting(false);
                 crystalSpell?.NotifyDrawingDisarmed();
-            SpellDrawSlowMotion.SetActive(false);
+                SpellDrawSlowMotion.SetActive(false);
+            }
+
             return;
         }
 
@@ -233,9 +268,9 @@ public class StaffSpellDrawer : MonoBehaviour
         if (next == _trailDrawState)
             return;
 
-        // Hint colors only — never touch TrailRenderer.time here (that clears the line).
+        // Hint colors only — never replace colorGradient mid-stroke (that clears the trail).
         _trailDrawState = next;
-        ApplyTrailLook();
+        ApplyTrailHintTint();
     }
 
     TrailDrawState ResolveTrailDrawState()
@@ -354,8 +389,7 @@ public class StaffSpellDrawer : MonoBehaviour
         StopDrawingLoop();
         CompleteSummon(kind.Value);
         _points.Clear();
-        SetEmitting(false);
-        ClearVisuals();
+        EndTrailSession();
         _lastRecognizeTime = Time.time;
         _status = kind.Value switch
         {
@@ -374,14 +408,13 @@ public class StaffSpellDrawer : MonoBehaviour
         StopDrawingLoop();
         crystalSpell?.NotifySpellCancelled();
         _points.Clear();
-        SetEmitting(false);
-        ClearVisuals();
+        EndTrailSession();
         _lastRecognizeTime = Time.time;
         _status = "Spell fizzled";
         _armedUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.None;
         _trailDrawState = TrailDrawState.Default;
-        ApplyTrailLook();
+        ApplyTrailSessionLook(_trailDrawState);
         SpellDrawSlowMotion.SetActive(false);
 #if UNITY_EDITOR
         Debug.Log($"StaffSpellDrawer: summon cancelled — {reason}", this);
@@ -429,7 +462,55 @@ public class StaffSpellDrawer : MonoBehaviour
 
         _trail = CreateTrail(root.transform);
         _sparkles = CreateSparkles(root.transform);
-        ApplyTrailLook();
+        ApplyTrailSessionLook(_trailDrawState);
+    }
+
+    void CacheLineGradients()
+    {
+        _lineGradients.Clear();
+        foreach (TrailDrawState state in System.Enum.GetValues(typeof(TrailDrawState)))
+            _lineGradients[state] = BuildLineGradient(state, trailAlpha);
+    }
+
+    void WarmupDrawingSystems()
+    {
+        StaffQuestVfxUtil.GetSoftDotTexture();
+        EnsureDrawingAudio();
+        PreloadDrawingClips();
+
+        if (_trail == null || _trailSessionActive || _emitting || _trailWarmedUp)
+            return;
+
+        _trail.emitting = true;
+        _trail.emitting = false;
+        _trailWarmedUp = true;
+
+        if (_sparkles != null)
+        {
+            _sparkles.Emit(1);
+            _sparkles.Clear(true);
+        }
+    }
+
+    void PreloadDrawingClips()
+    {
+        PreloadClip(drawingLoopClip);
+        PreloadClip(successClip);
+        PreloadClip(cancelClip);
+    }
+
+    static void PreloadClip(AudioClip clip)
+    {
+        if (clip != null && clip.loadState != AudioDataLoadState.Loaded)
+            clip.LoadAudioData();
+    }
+
+    void EndTrailSession()
+    {
+        _trailSessionActive = false;
+        _appliedGradientState = (TrailDrawState)(-1);
+        SetEmitting(false);
+        ClearVisuals();
     }
 
     TrailRenderer CreateTrail(Transform parent)
@@ -495,42 +576,60 @@ public class StaffSpellDrawer : MonoBehaviour
         return ps;
     }
 
-    void ApplyTrailLook()
+    void ApplyTrailSessionLook(TrailDrawState state)
     {
         if (_trail == null)
             return;
 
         ApplyTrailBaseSettings();
         _trail.widthMultiplier = lineWidth;
-        _trail.colorGradient = BuildLineGradient(_trailDrawState, trailAlpha);
-
-        if (_sparkles != null)
+        if (_lineGradients.TryGetValue(state, out var gradient) && _appliedGradientState != state)
         {
-            var main = _sparkles.main;
-            main.startLifetime = Mathf.Min(0.55f, trailLifetime * 0.12f);
-            main.startSize = sparkleSize;
-            main.maxParticles = sparkleMaxParticles;
-
-            var sparkleColors = ColorsForState(_trailDrawState, 1f);
-            var colorOverLifetime = _sparkles.colorOverLifetime;
-            colorOverLifetime.enabled = true;
-            var fade = new Gradient();
-            fade.SetKeys(
-                new[]
-                {
-                    new GradientColorKey(sparkleColors.primary, 0f),
-                    new GradientColorKey(sparkleColors.accent, 1f)
-                },
-                new[]
-                {
-                    new GradientAlphaKey(0f, 0f),
-                    new GradientAlphaKey(0.7f, 0.15f),
-                    new GradientAlphaKey(0f, 1f)
-                });
-            colorOverLifetime.color = fade;
+            _trail.colorGradient = gradient;
+            _appliedGradientState = state;
         }
 
-        SetMaterialTint(_trailDrawState);
+        ApplyTrailHintTint(state);
+    }
+
+    void ApplyTrailHintTint()
+    {
+        ApplyTrailHintTint(_trailDrawState);
+    }
+
+    void ApplyTrailHintTint(TrailDrawState state)
+    {
+        SetMaterialTint(state);
+        ApplySparkleLook(state);
+    }
+
+    void ApplySparkleLook(TrailDrawState state)
+    {
+        if (_sparkles == null)
+            return;
+
+        var main = _sparkles.main;
+        main.startLifetime = Mathf.Min(0.55f, trailLifetime * 0.12f);
+        main.startSize = sparkleSize;
+        main.maxParticles = sparkleMaxParticles;
+
+        var sparkleColors = ColorsForState(state, 1f);
+        var colorOverLifetime = _sparkles.colorOverLifetime;
+        colorOverLifetime.enabled = true;
+        var fade = new Gradient();
+        fade.SetKeys(
+            new[]
+            {
+                new GradientColorKey(sparkleColors.primary, 0f),
+                new GradientColorKey(sparkleColors.accent, 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(0f, 0f),
+                new GradientAlphaKey(0.7f, 0.15f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        colorOverLifetime.color = fade;
     }
 
     void ApplyTrailBaseSettings()
@@ -558,9 +657,9 @@ public class StaffSpellDrawer : MonoBehaviour
             new[]
             {
                 new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(primary.a, 0.07f),
-                new GradientAlphaKey(primary.a * 0.85f, 0.55f),
-                new GradientAlphaKey(0f, 1f)
+                new GradientAlphaKey(primary.a * 0.75f, 0.06f),
+                new GradientAlphaKey(primary.a, 0.35f),
+                new GradientAlphaKey(primary.a, 1f)
             });
         return gradient;
     }

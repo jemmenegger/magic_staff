@@ -2,8 +2,8 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// After a summon shape completes, waits briefly then fires a marker projectile
-/// from the crystal. It sticks where it hits (or at max range).
+/// After a summon shape completes, waits briefly then raycasts an invisible probe
+/// from the crystal. Lightning or implosion plays where it hits.
 /// </summary>
 public class StaffMarkerProjectile : MonoBehaviour
 {
@@ -16,7 +16,6 @@ public class StaffMarkerProjectile : MonoBehaviour
 
     [Header("Timing")]
     [SerializeField] float chargeDelay = 2.3f;
-    [SerializeField] float stickLifetime = 3f;
 
     [Header("Audio")]
     [SerializeField] AudioClip chargeClip;
@@ -33,24 +32,14 @@ public class StaffMarkerProjectile : MonoBehaviour
     [SerializeField] float castConfirmHapticAmplitude = 0.5f;
     [SerializeField] float castConfirmHapticDuration = 0.05f;
 
-    [Header("Projectile")]
+    [Header("Probe")]
     [SerializeField] float speed = 10f;
     [SerializeField] float maxRange = 35f;
-    [SerializeField] float markerRadius = 0.012f;
-    [Tooltip("Physics probe radius — larger than the visible marker so spiders and floor are easier to hit.")]
-    [SerializeField] float hitProbeRadius = 0.18f;
+    [Tooltip("Invisible hit volume — increase to make impacts easier to land.")]
+    [SerializeField] float hitProbeRadius = 0.6f;
     [SerializeField] float hitSkinOffset = 0.008f;
     [SerializeField] LayerMask hitMask = ~0;
 
-    [Header("Look — infinity")]
-    [SerializeField] Color circleColor = new(0.55f, 0.92f, 1f, 0.55f);
-    [SerializeField] Color circleEclipseColor = new(1f, 0.35f, 0.14f, 0.6f);
-
-    [Header("Look — spiral")]
-    [SerializeField] Color spiralColor = new(0.5f, 0.95f, 0.72f, 0.55f);
-    [SerializeField] Color spiralAstralColor = new(0.82f, 0.38f, 1f, 0.65f);
-
-    Material _markerMaterial;
     AudioSource _chargeAudio;
     Coroutine _fireRoutine;
     Coroutine _releaseHapticRoutine;
@@ -75,7 +64,6 @@ public class StaffMarkerProjectile : MonoBehaviour
         if (astralImplosion == null)
             astralImplosion = GetComponent<StaffAstralImplosion>();
 
-        EnsureMarkerMaterial();
         EnsureChargeAudio();
     }
 
@@ -123,10 +111,7 @@ public class StaffMarkerProjectile : MonoBehaviour
             if (direction.sqrMagnitude < 1e-6f)
                 yield break;
 
-            var projectile = CreateMarkerVisual(kind);
             var origin = launchPoint.position;
-            projectile.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(direction));
-
             var position = origin;
             var traveled = 0f;
             var stuck = false;
@@ -149,7 +134,7 @@ public class StaffMarkerProjectile : MonoBehaviour
                     if (IsValidImpactCollider(hit.collider))
                     {
                         ResolveImpact(hit, ref impactPoint, ref impactNormal);
-                        projectile.transform.position = impactPoint + impactNormal * hitSkinOffset;
+                        impactPoint += impactNormal * hitSkinOffset;
                         stuck = true;
                         break;
                     }
@@ -160,23 +145,16 @@ public class StaffMarkerProjectile : MonoBehaviour
 
                     traveled += skip;
                     position = origin + direction * traveled;
-                    projectile.transform.position = position;
                     continue;
                 }
 
                 traveled += step;
                 position = origin + direction * traveled;
-                projectile.transform.position = position;
                 yield return null;
             }
 
-            if (!stuck)
-                projectile.transform.position = impactPoint;
-
             if (stuck)
                 PlaySummonAtImpact(kind, impactPoint, impactNormal);
-
-            StartCoroutine(DespawnAfterDelay(projectile, stickLifetime));
         }
         finally
         {
@@ -259,15 +237,6 @@ public class StaffMarkerProjectile : MonoBehaviour
         OVRInput.SetControllerVibration(0f, 0f, ChargeController);
     }
 
-    IEnumerator DespawnAfterDelay(GameObject projectile, float delay)
-    {
-        if (delay > 0f)
-            yield return new WaitForSeconds(delay);
-
-        if (projectile != null)
-            Destroy(projectile);
-    }
-
     Vector3 GetLaunchDirection()
     {
         if (launchPoint != null && aimReference != null)
@@ -278,49 +247,6 @@ public class StaffMarkerProjectile : MonoBehaviour
         }
 
         return launchPoint != null ? launchPoint.forward : transform.forward;
-    }
-
-    GameObject CreateMarkerVisual(StaffSummonKind kind)
-    {
-        EnsureMarkerMaterial();
-
-        var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        go.name = kind switch
-        {
-            StaffSummonKind.InfinityEclipse => "SummonMarker_Eclipse",
-            StaffSummonKind.SpiralAstral => "SummonMarker_Astral",
-            StaffSummonKind.Spiral => "SummonMarker_Spiral",
-            _ => "SummonMarker"
-        };
-        go.transform.localScale = Vector3.one * (markerRadius * 2f);
-
-        var collider = go.GetComponent<Collider>();
-        if (collider != null)
-            Destroy(collider);
-
-        var renderer = go.GetComponent<Renderer>();
-        var mat = new Material(_markerMaterial);
-        var color = GetColorForKind(kind);
-        if (mat.HasProperty("_BaseColor"))
-            mat.SetColor("_BaseColor", new Color(color.r * 2f, color.g * 2f, color.b * 2f, color.a));
-        if (mat.HasProperty("_Color"))
-            mat.SetColor("_Color", color);
-        renderer.material = mat;
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-
-        return go;
-    }
-
-    Color GetColorForKind(StaffSummonKind kind)
-    {
-        return kind switch
-        {
-            StaffSummonKind.InfinityEclipse => circleEclipseColor,
-            StaffSummonKind.Spiral => spiralColor,
-            StaffSummonKind.SpiralAstral => spiralAstralColor,
-            _ => circleColor
-        };
     }
 
     bool IsValidImpactCollider(Collider collider)
@@ -398,19 +324,5 @@ public class StaffMarkerProjectile : MonoBehaviour
         _chargeAudio.clip = chargeClip;
         _chargeAudio.volume = chargeVolume;
         _chargeAudio.Play();
-    }
-
-    void EnsureMarkerMaterial()
-    {
-        if (_markerMaterial != null)
-            return;
-
-        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-            ?? Shader.Find("Sprites/Default");
-        _markerMaterial = new Material(shader);
-        if (_markerMaterial.HasProperty("_Surface"))
-            _markerMaterial.SetFloat("_Surface", 1f);
-        if (_markerMaterial.HasProperty("_Blend"))
-            _markerMaterial.SetFloat("_Blend", 1f);
     }
 }
