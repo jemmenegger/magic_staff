@@ -99,7 +99,7 @@ MonoBehaviour:
   driftAmount: 0.035
   driftSpeed: 0.22
   loopClip: {fileID: 0}
-  volume: 0.32
+  volume: 0.22
   minDistance: 0.7
   maxDistance: 14
   spawnMotesIfMissing: 1

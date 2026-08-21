@@ -13,8 +13,8 @@ public class StaffLightningPostFX : MonoBehaviour
 
     [SerializeField] Volume volume;
     [SerializeField] float baseBloomIntensity = 0.62f;
-    [SerializeField] float pulseBloomIntensity = 1.35f;
-    [SerializeField] float pulseDuration = 0.22f;
+    [SerializeField] float pulseBloomIntensity = 2.1f;
+    [SerializeField] float pulseDuration = 0.32f;
 
     Bloom _bloom;
     Coroutine _pulse;

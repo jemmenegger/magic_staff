@@ -42,17 +42,90 @@ public class MagicalAmbientVolume : MonoBehaviour
     [SerializeField] float wanderNoiseSpeed = 0.042f;
     [SerializeField] float velocityDrag = 0.88f;
 
+    [Header("Narrator reactive")]
+    [SerializeField] NarratorAudioLevel audioLevel;
+    [SerializeField] float speakEmissionBoost = 2.6f;
+    [SerializeField] float speakColorBoost = 3.1f;
+    [SerializeField] float speakSizeBoost = 1.45f;
+    [SerializeField] float speakBoostFloor = 0.32f;
+
+    struct FireflyLayer
+    {
+        public ParticleSystem System;
+        public ParticleSystemRenderer Renderer;
+        public Material Material;
+        public float BaseEmissionRate;
+        public Color BaseColor;
+        public float BaseMaxParticleSize;
+    }
+
     Material _fireflyMat;
     Material _moteMat;
+    readonly System.Collections.Generic.List<FireflyLayer> _fireflyLayers = new();
     bool _initialized;
 
     void Start()
     {
+        audioLevel ??= FindAnyObjectByType<NarratorAudioLevel>();
         InitializeIfNeeded();
+    }
+
+    void LateUpdate()
+    {
+        if (!_initialized || _fireflyLayers.Count == 0)
+            return;
+
+        ApplyNarratorBoost(GetSpeakLevel());
+    }
+
+    float GetSpeakLevel()
+    {
+        var level = audioLevel != null ? audioLevel.Level : 0f;
+        if (audioLevel != null && audioLevel.IsSpeaking)
+            level = Mathf.Max(level, speakBoostFloor);
+        return Mathf.Clamp01(level);
+    }
+
+    void ApplyNarratorBoost(float level)
+    {
+        for (var i = 0; i < _fireflyLayers.Count; i++)
+        {
+            var layer = _fireflyLayers[i];
+            if (layer.System == null || layer.Material == null)
+                continue;
+
+            var emission = layer.System.emission;
+            emission.rateOverTime = Mathf.Lerp(
+                layer.BaseEmissionRate,
+                layer.BaseEmissionRate * speakEmissionBoost,
+                level);
+
+            var boosted = Color.Lerp(layer.BaseColor, layer.BaseColor * speakColorBoost, level);
+            if (layer.Material.HasProperty("_BaseColor"))
+                layer.Material.SetColor("_BaseColor", boosted);
+            else if (layer.Material.HasProperty("_Color"))
+                layer.Material.SetColor("_Color", boosted);
+
+            if (layer.Renderer != null)
+            {
+                layer.Renderer.maxParticleSize = Mathf.Lerp(
+                    layer.BaseMaxParticleSize,
+                    layer.BaseMaxParticleSize * speakSizeBoost,
+                    level);
+            }
+        }
     }
 
     void OnDestroy()
     {
+        for (var i = 0; i < _fireflyLayers.Count; i++)
+        {
+            if (_fireflyLayers[i].Material != null)
+                Destroy(_fireflyLayers[i].Material);
+        }
+
+        _fireflyLayers.Clear();
+
         if (_fireflyMat != null)
             Destroy(_fireflyMat);
         if (_moteMat != null)
@@ -70,12 +143,47 @@ public class MagicalAmbientVolume : MonoBehaviour
         if (existing.Length > 0)
         {
             ConfigureSceneLayers(existing);
+            CacheFireflyLayers(existing);
             _initialized = true;
             return;
         }
 
         BuildVolume();
+        CacheFireflyLayers(GetComponentsInChildren<ParticleSystem>(true));
         _initialized = true;
+    }
+
+    void CacheFireflyLayers(ParticleSystem[] systems)
+    {
+        _fireflyLayers.Clear();
+
+        for (var i = 0; i < systems.Length; i++)
+        {
+            var ps = systems[i];
+            if (ps == null || ps.name.IndexOf("Mote", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                continue;
+
+            var renderer = ps.GetComponent<ParticleSystemRenderer>();
+            if (renderer == null)
+                continue;
+
+            var material = renderer.material;
+            var baseColor = colorA;
+            if (material.HasProperty("_BaseColor"))
+                baseColor = material.GetColor("_BaseColor");
+            else if (material.HasProperty("_Color"))
+                baseColor = material.GetColor("_Color");
+
+            _fireflyLayers.Add(new FireflyLayer
+            {
+                System = ps,
+                Renderer = renderer,
+                Material = material,
+                BaseEmissionRate = ps.emission.rateOverTime.constant,
+                BaseColor = baseColor,
+                BaseMaxParticleSize = renderer.maxParticleSize
+            });
+        }
     }
 
     void ConfigureSceneLayers(ParticleSystem[] systems)

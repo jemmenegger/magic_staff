@@ -47,9 +47,9 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] Transform effectAnchor;
 
     [Header("Outer shell materials")]
-    [Tooltip("Blue outer look for infinity / spiral / astral summons.")]
+    [Tooltip("Blue outer look for infinity / eclipse summons.")]
     [SerializeField] Material outerBluePreset;
-    [Tooltip("Red outer look for eclipse summons.")]
+    [Tooltip("Red outer look for astral / spiral-astral summons.")]
     [SerializeField] Material outerRedPreset;
     [SerializeField] bool blendOuterShellMaterials = true;
     [Tooltip("When the outer albedo texture swaps during a fade (0–1 along the transition).")]
@@ -75,20 +75,20 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] float queuedPreviewFadeSeconds = 0.25f;
     [SerializeField] bool logCrystalSetup;
 
-    [Header("Eclipse tint (from idle cyan → warm red/orange)")]
-    [SerializeField] Color eclipseBaseTint = new(1.35f, 0.45f, 0.24f, 1f);
-    [SerializeField] Color eclipseEmissionTint = new(2.6f, 0.48f, 0.16f, 1f);
-    [SerializeField] Color eclipseLightTint = new(2.6f, 0.48f, 0.16f, 1f);
+    [Header("Eclipse tint (blue — infinity + eclipse phrase)")]
+    [SerializeField] Color eclipseBaseTint = new(0.68f, 0.58f, 1.42f, 1f);
+    [SerializeField] Color eclipseEmissionTint = new(0.42f, 0.72f, 2.15f, 1f);
+    [SerializeField] Color eclipseLightTint = new(0.42f, 0.72f, 2.15f, 1f);
 
-    [Header("Astral tint (from idle cyan → deep blue/violet)")]
-    [SerializeField] Color astralBaseTint = new(0.68f, 0.58f, 1.42f, 1f);
-    [SerializeField] Color astralEmissionTint = new(0.42f, 0.72f, 2.15f, 1f);
-    [SerializeField] Color astralLightTint = new(0.42f, 0.72f, 2.15f, 1f);
+    [Header("Astral tint (red — spiral + astro implosion phrase)")]
+    [SerializeField] Color astralBaseTint = new(1.35f, 0.45f, 0.24f, 1f);
+    [SerializeField] Color astralEmissionTint = new(2.6f, 0.48f, 0.16f, 1f);
+    [SerializeField] Color astralLightTint = new(2.6f, 0.48f, 0.16f, 1f);
 
-    [Header("Basic infinity tint")]
-    [SerializeField] Color circleBaseTint = new(1.05f, 0.72f, 0.62f, 1f);
-    [SerializeField] Color circleEmissionTint = new(1.15f, 0.55f, 0.42f, 1f);
-    [SerializeField] Color circleLightTint = new(0.72f, 0.95f, 0.88f, 1f);
+    [Header("Basic infinity tint (blue)")]
+    [SerializeField] Color circleBaseTint = new(0.68f, 0.58f, 1.42f, 1f);
+    [SerializeField] Color circleEmissionTint = new(0.42f, 0.72f, 2.15f, 1f);
+    [SerializeField] Color circleLightTint = new(0.42f, 0.72f, 2.15f, 1f);
 
     [Header("Basic spiral tint")]
     [SerializeField] Color spiralBaseTint = new(0.62f, 1.05f, 0.82f, 1f);
@@ -96,16 +96,16 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] Color spiralLightTint = new(0.55f, 0.95f, 0.82f, 1f);
 
     [Header("Stage 2 — infinity completed (absolute colors if tint mode off)")]
-    [SerializeField] Color circleLightColor = new(0.26f, 0.88f, 0.79f, 1f);
+    [SerializeField] Color circleLightColor = new(0.22f, 0.48f, 1f, 1f);
     [SerializeField] float circleLightIntensity = 0.035f;
-    [SerializeField] Color circleBaseColor = new(0.55f, 0.32f, 0.28f, 1f);
-    [SerializeField] Color circleEmission = new(0.45f, 0.22f, 0.18f, 1f);
+    [SerializeField] Color circleBaseColor = new(0.62f, 0.22f, 0.95f, 1f);
+    [SerializeField] Color circleEmission = new(0.42f, 0.72f, 2.15f, 1f);
 
     [Header("Stage 3 — eclipse (absolute colors if tint mode off)")]
-    [SerializeField] Color eclipseLightColor = new(1f, 0.24f, 0.08f, 1f);
+    [SerializeField] Color eclipseLightColor = new(0.22f, 0.48f, 1f, 1f);
     [SerializeField] float eclipseLightIntensity = 0.26f;
-    [SerializeField] Color eclipseBaseColor = new(0.95f, 0.45f, 0.18f, 1f);
-    [SerializeField] Color eclipseEmission = new(36f, 6.5f, 2.2f, 1f);
+    [SerializeField] Color eclipseBaseColor = new(0.62f, 0.22f, 0.95f, 1f);
+    [SerializeField] Color eclipseEmission = new(7f, 12f, 36f, 1f);
 
     [Header("Spiral — completed (absolute colors if tint mode off)")]
     [SerializeField] Color spiralLightColor = new(0.35f, 0.95f, 0.72f, 1f);
@@ -114,14 +114,14 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] Color spiralEmission = new(0.22f, 0.55f, 0.38f, 1f);
 
     [Header("Spiral + astral (absolute colors if tint mode off)")]
-    [SerializeField] Color astralLightColor = new(0.22f, 0.48f, 1f, 1f);
+    [SerializeField] Color astralLightColor = new(1f, 0.24f, 0.08f, 1f);
     [SerializeField] float astralLightIntensity = 0.28f;
-    [SerializeField] Color astralBaseColor = new(0.62f, 0.22f, 0.95f, 1f);
-    [SerializeField] Color astralEmission = new(7f, 12f, 36f, 1f);
+    [SerializeField] Color astralBaseColor = new(0.95f, 0.45f, 0.18f, 1f);
+    [SerializeField] Color astralEmission = new(36f, 6.5f, 2.2f, 1f);
 
     [Header("Completion feedback (stage 3 only)")]
     [SerializeField] AudioClip dingClip;
-    [SerializeField] float dingVolume = 1f;
+    [SerializeField] float dingVolume = 0.75f;
     [Tooltip("Burst sphere alpha at peak; RGB comes from the active spell emission.")]
     [SerializeField] Color burstColor = new(1f, 1f, 1f, 0.45f);
     [SerializeField] float burstStartScale = 0.04f;
@@ -591,9 +591,7 @@ public class StaffCrystalSpell : MonoBehaviour
 #endif
 
         if (enhanced)
-        {
             PlayCompletionDing();
-        }
 
         yield return FadeToKind(kind, tintStrength, targetLightColor, targetLightIntensity,
             enhanced ? enhancedFadeInSeconds : fadeInSeconds);
@@ -1035,7 +1033,13 @@ public class StaffCrystalSpell : MonoBehaviour
             return false;
         }
 
-        preset = kind == StaffSummonKind.InfinityEclipse ? outerRedPreset : outerBluePreset;
+        preset = kind switch
+        {
+            StaffSummonKind.InfinityEclipse => outerBluePreset,
+            StaffSummonKind.SpiralAstral => outerRedPreset,
+            StaffSummonKind.Infinity => outerBluePreset,
+            _ => null
+        };
         return preset != null;
     }
 

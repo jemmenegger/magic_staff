@@ -13,11 +13,15 @@ public class StaffGloveGemCooldown : MonoBehaviour
     [SerializeField] OVRPlugin.Hand hand = OVRPlugin.Hand.HandRight;
 
     [Header("Cooldown")]
-    [SerializeField] float cooldownSeconds = 10f;
+    [SerializeField] float cooldownSeconds = 20f;
 
     [Header("Gem")]
     [SerializeField] Renderer gemRenderer;
-    [SerializeField] float cooldownEmissionScale = 0.12f;
+    [SerializeField] string gemMaterialHint = "";
+    [Tooltip("When on, Eclipse always glows blue and Astral always glows red — independent of material _EmissionColor.")]
+    [SerializeField] bool useSpellEmissionColor = true;
+    [SerializeField] Color gemEmissionTint = Color.white;
+    [SerializeField] float cooldownEmissionScale = 0.04f;
     [SerializeField] float readyIdleEmissionScale = 1.35f;
     [SerializeField] float readyPulseEmissionScale = 4.5f;
     [SerializeField] float pulseUpSeconds = 0.35f;
@@ -76,6 +80,7 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
     void Awake()
     {
+        ApplySpellDefaults();
         ResolveGemRenderer();
         ResolveHandAudioAnchor();
         CacheGemMaterial();
@@ -83,11 +88,25 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
     void Start()
     {
-        if (!_hasBaseEmission)
+        TryLateResolve();
+    }
+
+    void ApplySpellDefaults()
+    {
+        if (string.IsNullOrWhiteSpace(spellLabel))
+            return;
+
+        if (ContainsIgnoreCase(spellLabel, "eclipse"))
         {
-            ResolveGemRenderer();
-            ResolveHandAudioAnchor();
-            CacheGemMaterial();
+            hand = OVRPlugin.Hand.HandRight;
+            gemMaterialHint = "Saphire";
+            gemEmissionTint = Color.white;
+        }
+        else if (ContainsIgnoreCase(spellLabel, "astral"))
+        {
+            hand = OVRPlugin.Hand.HandLeft;
+            gemMaterialHint = "ruby";
+            gemEmissionTint = Color.white;
         }
     }
 
@@ -101,6 +120,9 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
     public void NotifySpellUsed()
     {
+        if (!_hasBaseEmission)
+            TryLateResolve();
+
         _queuePulseEndsAt = 0f;
         _cooldownEndsAt = Time.time + cooldownSeconds;
         _visualState = GemVisualState.OnCooldown;
@@ -255,22 +277,23 @@ public class StaffGloveGemCooldown : MonoBehaviour
         if (gemRenderer != null)
             return;
 
+        var handRoot = FindHandRoot();
+        if (handRoot == null)
+            return;
+
         Renderer best = null;
         var bestScore = 0;
 
-        foreach (var ovrHand in FindObjectsByType<OVRHand>(FindObjectsInactive.Include))
+        foreach (var renderer in handRoot.GetComponentsInChildren<Renderer>(true))
         {
-            if (ovrHand.GetHand() != hand)
+            if (!renderer.gameObject.activeInHierarchy)
                 continue;
 
-            foreach (var renderer in ovrHand.GetComponentsInChildren<Renderer>(true))
+            var score = ScoreGemRenderer(renderer, hand, gemMaterialHint);
+            if (score > bestScore)
             {
-                var score = ScoreGemRenderer(renderer, hand);
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    best = renderer;
-                }
+                bestScore = score;
+                best = renderer;
             }
         }
 
@@ -278,7 +301,47 @@ public class StaffGloveGemCooldown : MonoBehaviour
             gemRenderer = best;
     }
 
-    static int ScoreGemRenderer(Renderer renderer, OVRPlugin.Hand hand)
+    Transform FindHandRoot()
+    {
+        var handRootName = hand == OVRPlugin.Hand.HandLeft ? "OVRHand_L" : "OVRHand_R";
+
+        foreach (var ovrHand in FindObjectsByType<OVRHand>(FindObjectsInactive.Include))
+        {
+            if (ovrHand.GetHand() != hand)
+                continue;
+
+            var glove = FindNamedChild(ovrHand.transform, handRootName);
+            if (glove != null)
+                return glove;
+
+            return ovrHand.transform;
+        }
+
+        foreach (var root in FindObjectsByType<Transform>(FindObjectsInactive.Include))
+        {
+            if (root != null && root.name == handRootName)
+                return root;
+        }
+
+        return null;
+    }
+
+    static Transform FindNamedChild(Transform parent, string name)
+    {
+        if (parent.name == name)
+            return parent;
+
+        for (var i = 0; i < parent.childCount; i++)
+        {
+            var found = FindNamedChild(parent.GetChild(i), name);
+            if (found != null)
+                return found;
+        }
+
+        return null;
+    }
+
+    static int ScoreGemRenderer(Renderer renderer, OVRPlugin.Hand hand, string materialHint = "")
     {
         if (renderer == null)
             return 0;
@@ -286,27 +349,31 @@ public class StaffGloveGemCooldown : MonoBehaviour
         var score = 0;
         var objectName = renderer.gameObject.name;
 
+        if (ContainsIgnoreCase(objectName, "OVRHand_L"))
+            score += hand == OVRPlugin.Hand.HandLeft ? 80 : -120;
+        if (ContainsIgnoreCase(objectName, "OVRHand_R"))
+            score += hand == OVRPlugin.Hand.HandRight ? 80 : -120;
+
         if (ContainsIgnoreCase(objectName, "GemstoneOuter") || ContainsIgnoreCase(objectName, "OuterCrystal"))
-            score -= 120;
-        if (ContainsIgnoreCase(objectName, "InnerCrystal") || ContainsIgnoreCase(objectName, "CrystalInner"))
-            score += 90;
-        if (ContainsIgnoreCase(objectName, "inner") && ContainsIgnoreCase(objectName, "crystal"))
-            score += 70;
-        if (ContainsIgnoreCase(objectName, "gem") && !ContainsIgnoreCase(objectName, "outer"))
-            score += 35;
+            score += 50;
+        if (ContainsIgnoreCase(objectName, "leather"))
+            score -= 200;
 
         var material = renderer.sharedMaterial;
         if (material != null)
         {
             var materialName = material.name;
-            if (ContainsIgnoreCase(materialName, "Saphire"))
-                score += hand == OVRPlugin.Hand.HandRight ? 220 : 0;
+            if (!string.IsNullOrWhiteSpace(materialHint)
+                && ContainsIgnoreCase(materialName, materialHint.Trim()))
+                score += 500;
+
+            if (ContainsIgnoreCase(materialName, "Saphire")
+                || ContainsIgnoreCase(materialName, "Sapphire"))
+                score += hand == OVRPlugin.Hand.HandRight ? 240 : -100;
+
             if (ContainsIgnoreCase(materialName, "ruby"))
-                score += hand == OVRPlugin.Hand.HandLeft ? 220 : 0;
-            if (ContainsIgnoreCase(materialName, "gemstoneInner"))
-                score += 180;
-            if (ContainsIgnoreCase(materialName, "gemstone") && !ContainsIgnoreCase(materialName, "Outer"))
-                score += hand == OVRPlugin.Hand.HandLeft ? 140 : 40;
+                score += hand == OVRPlugin.Hand.HandLeft ? 240 : -100;
+
             if (ContainsIgnoreCase(materialName, "leather"))
                 score -= 150;
         }
@@ -329,12 +396,33 @@ public class StaffGloveGemCooldown : MonoBehaviour
         if (gemRenderer == null)
             return;
 
+        if (!MaterialMatchesSpellHint(gemRenderer.sharedMaterial))
+        {
+            gemRenderer = null;
+            ResolveGemRenderer();
+            if (gemRenderer == null || !MaterialMatchesSpellHint(gemRenderer.sharedMaterial))
+                return;
+        }
+
         _gemMaterial = gemRenderer.material;
         _gemMaterial.EnableKeyword("_EMISSION");
         _gemMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
 
-        if (!_gemMaterial.HasProperty(EmissionColorId))
+        if (useSpellEmissionColor && TryGetSpellEmissionBase(out var spellBase))
+        {
+            _baseEmission = spellBase;
+            _hasBaseEmission = true;
+            ApplyEmissionScale(readyIdleEmissionScale);
             return;
+        }
+
+        if (!_gemMaterial.HasProperty(EmissionColorId))
+        {
+            _baseEmission = Color.white;
+            _hasBaseEmission = true;
+            ApplyEmissionScale(readyIdleEmissionScale);
+            return;
+        }
 
         _baseEmission = _gemMaterial.GetColor(EmissionColorId);
         if (_baseEmission.maxColorComponent <= 0.001f)
@@ -344,11 +432,53 @@ public class StaffGloveGemCooldown : MonoBehaviour
         ApplyEmissionScale(readyIdleEmissionScale);
     }
 
+    bool MaterialMatchesSpellHint(Material material)
+    {
+        if (material == null || string.IsNullOrWhiteSpace(gemMaterialHint))
+            return true;
+
+        var materialName = material.name;
+        if (ContainsIgnoreCase(materialName, gemMaterialHint.Trim()))
+            return true;
+
+        if (ContainsIgnoreCase(spellLabel, "eclipse"))
+            return ContainsIgnoreCase(materialName, "Saphire")
+                || ContainsIgnoreCase(materialName, "Sapphire");
+
+        if (ContainsIgnoreCase(spellLabel, "astral"))
+            return ContainsIgnoreCase(materialName, "ruby");
+
+        return true;
+    }
+
+    bool TryGetSpellEmissionBase(out Color emission)
+    {
+        if (ContainsIgnoreCase(spellLabel, "eclipse"))
+        {
+            emission = new Color(0.08f, 0.38f, 2.6f, 1f);
+            return true;
+        }
+
+        if (ContainsIgnoreCase(spellLabel, "astral"))
+        {
+            emission = new Color(2.6f, 0.12f, 0.06f, 1f);
+            return true;
+        }
+
+        emission = default;
+        return false;
+    }
+
     void ApplyEmissionScale(float scale)
     {
         if (_gemMaterial == null || !_hasBaseEmission)
             return;
 
-        _gemMaterial.SetColor(EmissionColorId, _baseEmission * scale);
+        var tinted = new Color(
+            _baseEmission.r * gemEmissionTint.r,
+            _baseEmission.g * gemEmissionTint.g,
+            _baseEmission.b * gemEmissionTint.b,
+            _baseEmission.a);
+        _gemMaterial.SetColor(EmissionColorId, tinted * scale);
     }
 }

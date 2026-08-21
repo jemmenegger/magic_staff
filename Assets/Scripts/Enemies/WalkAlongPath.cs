@@ -33,6 +33,7 @@ public class WalkAlongPath : MonoBehaviour
     public bool HasReachedEnd => _reachedEnd;
     public float QueueHoldFromEnd => _queueHoldFromEnd;
     public event System.Action OnReachedEnd;
+    public event System.Action OnQueueHoldReduced;
 
     public void SetQueueHoldFromEnd(float holdFromEnd)
     {
@@ -43,6 +44,7 @@ public class WalkAlongPath : MonoBehaviour
         {
             _reachedEnd = false;
             _movementSuspended = false;
+            OnQueueHoldReduced?.Invoke();
         }
     }
 
@@ -58,6 +60,20 @@ public class WalkAlongPath : MonoBehaviour
 
         path.RebuildSamples();
         _distanceAlongPath = path.GetClosestDistance(transform.position);
+    }
+
+    public float GetDistanceAlongPath() => _distanceAlongPath;
+
+    public void SetDistanceAlongPath(float distance)
+    {
+        if (path == null)
+            return;
+
+        path.RebuildSamples();
+        if (loop)
+            _distanceAlongPath = WrapDistance(distance);
+        else
+            _distanceAlongPath = Mathf.Clamp(distance, 0f, GetMaxAllowedDistance());
     }
 
     public void Configure(SpiderWalkPath walkPath, float moveSpeed, bool shouldLoop)

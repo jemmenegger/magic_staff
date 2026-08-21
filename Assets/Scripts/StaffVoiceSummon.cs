@@ -90,16 +90,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (spellDrawer == null)
             spellDrawer = GetComponent<StaffSpellDrawer>();
 
-        if (eclipseCooldown == null || astralCooldown == null)
-        {
-            foreach (var cooldown in GetComponents<StaffGloveGemCooldown>())
-            {
-                if (cooldown.Hand == OVRPlugin.Hand.HandRight)
-                    eclipseCooldown = cooldown;
-                else if (cooldown.Hand == OVRPlugin.Hand.HandLeft)
-                    astralCooldown = cooldown;
-            }
-        }
+        ResolveCooldownReferences();
 
         _beginIntentList = SplitTokens(beginIntents);
         _beginKeywordList = SplitTokens(beginKeywords);
@@ -212,13 +203,13 @@ public class StaffVoiceSummon : MonoBehaviour
         if (allowLeftControllerYTest
             && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.LTouch))
         {
-            TriggerEclipse("Left Y test");
+            TriggerAstral("Left Y test");
         }
 
         if (allowRightControllerYTest
             && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.RTouch))
         {
-            TriggerAstral("Right Y test");
+            TriggerEclipse("Right Y test");
         }
 
         if (allowRightControllerXTest
@@ -399,6 +390,34 @@ public class StaffVoiceSummon : MonoBehaviour
 
         if (ContainsAnyKeyword(text, _astralKeywordList))
             TriggerAstral($"Heard \"{_lastHeard}\"");
+    }
+
+    void ResolveCooldownReferences()
+    {
+        foreach (var cooldown in GetComponents<StaffGloveGemCooldown>())
+        {
+            if (MatchesSpellLabel(cooldown.SpellLabel, "eclipse"))
+                eclipseCooldown = cooldown;
+            else if (MatchesSpellLabel(cooldown.SpellLabel, "astral"))
+                astralCooldown = cooldown;
+        }
+
+        if (eclipseCooldown == null || astralCooldown == null)
+        {
+            foreach (var cooldown in GetComponents<StaffGloveGemCooldown>())
+            {
+                if (eclipseCooldown == null && cooldown.Hand == OVRPlugin.Hand.HandRight)
+                    eclipseCooldown = cooldown;
+                else if (astralCooldown == null && cooldown.Hand == OVRPlugin.Hand.HandLeft)
+                    astralCooldown = cooldown;
+            }
+        }
+    }
+
+    static bool MatchesSpellLabel(string label, string token)
+    {
+        return !string.IsNullOrWhiteSpace(label)
+            && label.IndexOf(token, System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     static string[] SplitTokens(string csv)

@@ -12,7 +12,9 @@ public class WalkToTarget : MonoBehaviour
     float _queueHoldFromGoal;
 
     public bool HasReachedGoal => _reachedGoal;
+    public float QueueHoldFromGoal => _queueHoldFromGoal;
     public event System.Action OnReachedGoal;
+    public event System.Action OnQueueHoldReduced;
 
     public void SetMovementSuspended(bool suspended)
     {
@@ -25,7 +27,10 @@ public class WalkToTarget : MonoBehaviour
         _queueHoldFromGoal = Mathf.Max(0f, holdFromGoal);
 
         if (_queueHoldFromGoal + 0.05f < previous)
+        {
             _reachedGoal = false;
+            OnQueueHoldReduced?.Invoke();
+        }
     }
 
     public void SetGoal(Transform goal, float moveSpeed)

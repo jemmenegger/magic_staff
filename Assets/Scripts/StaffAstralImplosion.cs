@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Astro Implosion — dark aura that pulls nearby spiders off-path, holds them, then releases back to the path.
+/// Astro Implosion — violet implosion aura pulls nearby spiders inward, holds them, then walks them back to their path.
 /// </summary>
 public class StaffAstralImplosion : MonoBehaviour
 {
@@ -12,9 +12,17 @@ public class StaffAstralImplosion : MonoBehaviour
         public Transform Transform;
         public WalkAlongPath PathWalk;
         public WalkToTarget TargetWalk;
+        public SpiderLegController Legs;
+        public SpiderIdleBoneWiggle IdleWiggle;
+        public bool LegsWereEnabled;
+        public bool WiggleWasEnabled;
+        public Vector3 PullStartPosition;
+        public float PathDistanceAtPull;
+        public bool HasPathDistance;
         public Vector3 HoldPoint;
         public float OrbitPhase;
         public float OrbitSpeed;
+        public bool ReturnComplete;
     }
 
     [Header("Area")]
@@ -24,23 +32,28 @@ public class StaffAstralImplosion : MonoBehaviour
     [SerializeField] float groundOffset = 0.02f;
 
     [Header("Timing")]
-    [SerializeField] float pullDuration = 1.15f;
-    [SerializeField] float holdDuration = 2.6f;
-    [SerializeField] float releaseDuration = 0.35f;
+    [SerializeField] float pullDuration = 3.15f;
+    [SerializeField] float holdDuration = 4.65f;
     [SerializeField] int maxConcurrentEffects = 1;
 
     [Header("Motion")]
-    [SerializeField] float pullSpeed = 7.5f;
+    [SerializeField] float pullSpeed = 6.2f;
     [SerializeField] float holdWobbleRadius = 0.08f;
     [SerializeField] float holdWobbleSpeed = 1.35f;
+    [SerializeField] float returnWalkSpeed = 5.4f;
+    [SerializeField] float returnArrivalRadius = 0.14f;
+    [SerializeField] float maxReturnWalkSeconds = 12f;
+
+    [Header("Spider perf")]
+    [SerializeField] bool disableSpiderLegsDuringEffect = true;
 
     [Header("Aura")]
     [SerializeField] float auraVisualRadius = 6.8f;
     [SerializeField] float coreVoidRadius = 1.35f;
-    [SerializeField] float accretionRingRadius = 5.4f;
-    [SerializeField] float auraLifetime = 4.2f;
+    [SerializeField] float accretionRingRadius = 4.2f;
+    [SerializeField] float auraLifetime = 7.8f;
     [SerializeField] Color auraColor = new(0.03f, 0.02f, 0.08f, 0.88f);
-    [SerializeField] Color accretionColor = new(3.2f, 1.6f, 5.8f, 1f);
+    [SerializeField] Color accretionColor = new(3.2f, 0.75f, 0.35f, 1f);
     [SerializeField] float darkLightIntensity = 5.5f;
     [SerializeField] float darkLightRange = 18f;
     [SerializeField] float rimLightIntensity = 12f;
@@ -48,22 +61,58 @@ public class StaffAstralImplosion : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip outerSpaceClip;
-    [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.88f;
-    [SerializeField] float outerSpaceFadeInSeconds = 1.1f;
-    [SerializeField] float outerSpaceFadeOutSeconds = 1.35f;
+    [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.55f;
+    [SerializeField] float outerSpaceFadeInSeconds = 1.65f;
+    [SerializeField] float outerSpaceFadeOutSeconds = 2.025f;
+    [Tooltip("When on, plays as 2D global audio (same as Eclipse lightning strike).")]
+    [SerializeField] bool useGlobalAudio = true;
     [SerializeField] float outerSpaceMinDistance = 2f;
     [SerializeField] float outerSpaceMaxDistance = 24f;
 
     Material _auraMat;
     Material _rimMat;
     Material _voidMat;
-    int _activeEffects;
+    AudioSource _outerSpaceSource;
     Coroutine _outerSpaceRoutine;
+    bool _outerSpaceHoldActive;
+    int _activeEffects;
+    bool _warmedUp;
 
     void Awake()
     {
-        if (outerSpaceClip != null && outerSpaceClip.loadState != AudioDataLoadState.Loaded)
-            outerSpaceClip.LoadAudioData();
+        Warmup();
+    }
+
+    public void Warmup()
+    {
+        if (_warmedUp)
+            return;
+
+        EnsureMaterials();
+        PreloadAudio();
+        _warmedUp = true;
+    }
+
+    /// <summary>Hidden dry-run so the first real cast does not hitch on Quest.</summary>
+    public void PrewarmEffect(Vector3 hiddenPosition)
+    {
+        Warmup();
+
+        var ground = SnapToGround(hiddenPosition);
+        var auraRoot = CreateAuraVisual(ground);
+        if (auraRoot != null)
+            Destroy(auraRoot, 0.2f);
+
+        if (outerSpaceClip != null)
+        {
+            EnsureOuterSpaceAudio();
+            _outerSpaceSource.clip = outerSpaceClip;
+            _outerSpaceSource.volume = 0f;
+            _outerSpaceSource.Play();
+            _outerSpaceSource.Stop();
+        }
+
+        Physics.Raycast(ground + Vector3.up * 0.5f, Vector3.down, out _, 4f, ~0, QueryTriggerInteraction.Ignore);
     }
 
     public void PlayImplosion(Vector3 center)
@@ -71,19 +120,24 @@ public class StaffAstralImplosion : MonoBehaviour
         if (_activeEffects >= maxConcurrentEffects)
             return;
 
+        Warmup();
         StartCoroutine(ImplosionRoutine(center));
     }
 
     IEnumerator ImplosionRoutine(Vector3 center)
     {
         _activeEffects++;
+        GameObject auraRoot = null;
         try
         {
             center = SnapToGround(center);
-            var auraRoot = CreateAuraVisual(center);
-            PlayOuterSpaceAudio(auraRoot != null ? auraRoot.transform : null, center);
-            var pulled = GatherSpiders(center);
+            yield return null;
 
+            auraRoot = CreateAuraVisual(center);
+            PlayOuterSpaceAudio();
+            yield return null;
+
+            var pulled = GatherSpiders(center);
             SuspendSpiders(pulled);
             AssignHoldPoints(center, pulled);
 
@@ -106,20 +160,24 @@ public class StaffAstralImplosion : MonoBehaviour
                 yield return null;
             }
 
+            BeginReturnWalk(pulled);
+
             elapsed = 0f;
-            while (elapsed < releaseDuration)
+            while (elapsed < maxReturnWalkSeconds && !AllReturnsComplete(pulled))
             {
                 elapsed += Time.deltaTime;
+                UpdateReturnWalk(pulled);
                 yield return null;
             }
 
-            ReleaseSpiders(pulled);
+            CompleteReturnWalk(pulled);
 
             if (auraRoot != null)
                 Destroy(auraRoot, auraLifetime);
         }
         finally
         {
+            ReleaseOuterSpaceAudio();
             _activeEffects--;
         }
     }
@@ -136,11 +194,11 @@ public class StaffAstralImplosion : MonoBehaviour
 
     List<PulledSpider> GatherSpiders(Vector3 center)
     {
-        var results = new List<PulledSpider>();
+        var results = new List<PulledSpider>(8);
         var radiusSqr = effectRadius * effectRadius;
-        var spiders = FindObjectsByType<SpiderEnemy>(FindObjectsInactive.Exclude);
+        var spiders = SpiderEnemy.AllActive;
 
-        for (var i = 0; i < spiders.Length; i++)
+        for (var i = 0; i < spiders.Count; i++)
         {
             var spider = spiders[i];
             if (spider == null || spider.IsDead)
@@ -153,11 +211,18 @@ public class StaffAstralImplosion : MonoBehaviour
             if (delta.sqrMagnitude > radiusSqr)
                 continue;
 
+            var spiderTransform = spider.transform;
+            var pathWalk = spider.GetComponent<WalkAlongPath>();
             results.Add(new PulledSpider
             {
-                Transform = spider.transform,
-                PathWalk = spider.GetComponent<WalkAlongPath>(),
+                Transform = spiderTransform,
+                PathWalk = pathWalk,
                 TargetWalk = spider.GetComponent<WalkToTarget>(),
+                Legs = spider.GetComponent<SpiderLegController>(),
+                IdleWiggle = spider.GetComponent<SpiderIdleBoneWiggle>(),
+                PullStartPosition = spiderTransform.position,
+                PathDistanceAtPull = pathWalk != null ? pathWalk.GetDistanceAlongPath() : 0f,
+                HasPathDistance = pathWalk != null,
                 OrbitPhase = Random.Range(0f, Mathf.PI * 2f),
                 OrbitSpeed = Random.Range(0.8f, 1.4f)
             });
@@ -166,7 +231,7 @@ public class StaffAstralImplosion : MonoBehaviour
         return results;
     }
 
-    static void SuspendSpiders(List<PulledSpider> spiders)
+    void SuspendSpiders(List<PulledSpider> spiders)
     {
         for (var i = 0; i < spiders.Count; i++)
         {
@@ -175,6 +240,25 @@ public class StaffAstralImplosion : MonoBehaviour
                 entry.PathWalk.SetMovementSuspended(true);
             if (entry.TargetWalk != null)
                 entry.TargetWalk.enabled = false;
+
+            if (!disableSpiderLegsDuringEffect)
+            {
+                spiders[i] = entry;
+                continue;
+            }
+
+            if (entry.Legs != null)
+            {
+                entry.LegsWereEnabled = entry.Legs.enabled;
+                entry.Legs.enabled = false;
+            }
+
+            if (entry.IdleWiggle != null)
+            {
+                entry.WiggleWasEnabled = entry.IdleWiggle.enabled;
+                entry.IdleWiggle.enabled = false;
+            }
+
             spiders[i] = entry;
         }
     }
@@ -227,7 +311,7 @@ public class StaffAstralImplosion : MonoBehaviour
         }
     }
 
-    static void ReleaseSpiders(List<PulledSpider> spiders)
+    void BeginReturnWalk(List<PulledSpider> spiders)
     {
         for (var i = 0; i < spiders.Count; i++)
         {
@@ -235,15 +319,105 @@ public class StaffAstralImplosion : MonoBehaviour
             if (entry.Transform == null)
                 continue;
 
-            if (entry.PathWalk != null)
+            entry.ReturnComplete = false;
+
+            if (disableSpiderLegsDuringEffect)
             {
-                entry.PathWalk.SyncDistanceToCurrentPosition();
-                entry.PathWalk.SetMovementSuspended(false);
+                if (entry.Legs != null && entry.LegsWereEnabled)
+                {
+                    entry.Legs.enabled = true;
+                    entry.Legs.SnapFeetAfterExternalMove();
+                }
+
+                if (entry.IdleWiggle != null && entry.WiggleWasEnabled)
+                    entry.IdleWiggle.enabled = true;
             }
 
-            if (entry.TargetWalk != null)
-                entry.TargetWalk.enabled = true;
+            spiders[i] = entry;
         }
+    }
+
+    void UpdateReturnWalk(List<PulledSpider> spiders)
+    {
+        for (var i = 0; i < spiders.Count; i++)
+        {
+            var entry = spiders[i];
+            if (entry.Transform == null || entry.ReturnComplete)
+                continue;
+
+            var current = entry.Transform.position;
+            var target = entry.PullStartPosition;
+            target.y = current.y;
+
+            var delta = target - current;
+            delta.y = 0f;
+            if (delta.sqrMagnitude <= returnArrivalRadius * returnArrivalRadius)
+            {
+                entry.Transform.position = target;
+                entry.ReturnComplete = true;
+                spiders[i] = entry;
+                continue;
+            }
+
+            var next = Vector3.MoveTowards(current, target, returnWalkSpeed * Time.deltaTime);
+            next.y = current.y;
+            entry.Transform.position = next;
+
+            if (delta.sqrMagnitude > 1e-6f)
+            {
+                var facing = Quaternion.LookRotation(delta.normalized, Vector3.up);
+                entry.Transform.rotation = Quaternion.Slerp(entry.Transform.rotation, facing, 10f * Time.deltaTime);
+            }
+
+            spiders[i] = entry;
+        }
+    }
+
+    static bool AllReturnsComplete(List<PulledSpider> spiders)
+    {
+        for (var i = 0; i < spiders.Count; i++)
+        {
+            if (spiders[i].Transform != null && !spiders[i].ReturnComplete)
+                return false;
+        }
+
+        return true;
+    }
+
+    void CompleteReturnWalk(List<PulledSpider> spiders)
+    {
+        for (var i = 0; i < spiders.Count; i++)
+        {
+            var entry = spiders[i];
+            if (entry.Transform == null)
+                continue;
+
+            var target = entry.PullStartPosition;
+            target.y = entry.Transform.position.y;
+            entry.Transform.position = target;
+            entry.ReturnComplete = true;
+            ResumePathFollowing(entry);
+            spiders[i] = entry;
+        }
+    }
+
+    static void ResumePathFollowing(PulledSpider entry)
+    {
+        if (entry.PathWalk != null)
+        {
+            if (entry.HasPathDistance)
+                entry.PathWalk.SetDistanceAlongPath(entry.PathDistanceAtPull);
+            else
+                entry.PathWalk.SyncDistanceToCurrentPosition();
+
+            entry.PathWalk.SetMovementSuspended(false);
+        }
+
+        if (entry.TargetWalk != null)
+            entry.TargetWalk.enabled = true;
+
+        if (entry.Legs != null && entry.Legs.enabled)
+            entry.Legs.SnapFeetAfterExternalMove();
     }
 
     static void FaceCenter(Transform target, Vector3 center)
@@ -261,6 +435,8 @@ public class StaffAstralImplosion : MonoBehaviour
 
     GameObject CreateAuraVisual(Vector3 center)
     {
+        EnsureMaterials();
+
         var root = new GameObject("AstralImplosion");
         root.transform.position = center;
 
@@ -382,8 +558,8 @@ public class StaffAstralImplosion : MonoBehaviour
         gradient.SetKeys(
             new[]
             {
-                new GradientColorKey(new Color(0.85f, 0.55f, 1f), 0f),
-                new GradientColorKey(new Color(0.35f, 0.15f, 0.65f), 1f)
+                new GradientColorKey(new Color(1f, 0.42f, 0.18f), 0f),
+                new GradientColorKey(new Color(0.55f, 0.12f, 0.05f), 1f)
             },
             new[]
             {
@@ -438,8 +614,8 @@ public class StaffAstralImplosion : MonoBehaviour
         gradient.SetKeys(
             new[]
             {
-                new GradientColorKey(new Color(0.95f, 0.75f, 1f), 0f),
-                new GradientColorKey(new Color(0.45f, 0.25f, 0.95f), 1f)
+                new GradientColorKey(new Color(1f, 0.55f, 0.22f), 0f),
+                new GradientColorKey(new Color(0.65f, 0.15f, 0.08f), 1f)
             },
             new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
         colorOverLifetime.color = gradient;
@@ -447,18 +623,6 @@ public class StaffAstralImplosion : MonoBehaviour
         StaffQuestVfxUtil.ConfigureParticleRenderer(ps, _rimMat, additive: true);
         ps.Play(true);
         Destroy(go, 1.4f);
-    }
-
-    void EnsureMaterials()
-    {
-        if (_auraMat == null)
-            _auraMat = StaffQuestVfxUtil.CreateParticleMaterial(auraColor);
-
-        if (_rimMat == null)
-            _rimMat = StaffQuestVfxUtil.CreateParticleMaterial(accretionColor, additive: true);
-
-        if (_voidMat == null)
-            _voidMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(0.008f, 0.004f, 0.018f, 0.96f), alphaBlend: true);
     }
 
     void CreateAuraParticles(Transform parent)
@@ -521,6 +685,18 @@ public class StaffAstralImplosion : MonoBehaviour
         ps.Play(true);
     }
 
+    void EnsureMaterials()
+    {
+        if (_auraMat == null)
+            _auraMat = StaffQuestVfxUtil.CreateParticleMaterial(auraColor);
+
+        if (_rimMat == null)
+            _rimMat = StaffQuestVfxUtil.CreateParticleMaterial(accretionColor, additive: true);
+
+        if (_voidMat == null)
+            _voidMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(0.008f, 0.004f, 0.018f, 0.96f), alphaBlend: true);
+    }
+
     IEnumerator FadeLightsRoutine(Light darkLight, Light rimLight)
     {
         var darkStart = darkLight != null ? darkLight.intensity : 0f;
@@ -550,64 +726,86 @@ public class StaffAstralImplosion : MonoBehaviour
             rimLight.intensity = 0f;
     }
 
-    void PlayOuterSpaceAudio(Transform parent, Vector3 center)
+    void EnsureOuterSpaceAudio()
+    {
+        if (_outerSpaceSource != null)
+            return;
+
+        _outerSpaceSource = gameObject.AddComponent<AudioSource>();
+        _outerSpaceSource.playOnAwake = false;
+        _outerSpaceSource.loop = true;
+        _outerSpaceSource.priority = 32;
+        _outerSpaceSource.dopplerLevel = 0f;
+
+        if (useGlobalAudio)
+        {
+            _outerSpaceSource.spatialBlend = 0f;
+            _outerSpaceSource.spatialize = false;
+            return;
+        }
+
+        _outerSpaceSource.spatialBlend = 1f;
+        _outerSpaceSource.rolloffMode = AudioRolloffMode.Linear;
+        _outerSpaceSource.minDistance = outerSpaceMinDistance;
+        _outerSpaceSource.maxDistance = outerSpaceMaxDistance;
+    }
+
+    void PreloadAudio()
+    {
+        if (outerSpaceClip != null && outerSpaceClip.loadState != AudioDataLoadState.Loaded)
+            outerSpaceClip.LoadAudioData();
+    }
+
+    void PlayOuterSpaceAudio()
     {
         if (outerSpaceClip == null)
             return;
 
+        EnsureOuterSpaceAudio();
+
         if (_outerSpaceRoutine != null)
             StopCoroutine(_outerSpaceRoutine);
 
-        _outerSpaceRoutine = StartCoroutine(OuterSpaceAudioRoutine(parent, center));
+        _outerSpaceHoldActive = true;
+        _outerSpaceRoutine = StartCoroutine(OuterSpaceAudioRoutine());
     }
 
-    IEnumerator OuterSpaceAudioRoutine(Transform parent, Vector3 center)
+    void ReleaseOuterSpaceAudio()
     {
-        if (outerSpaceClip.loadState != AudioDataLoadState.Loaded)
-            outerSpaceClip.LoadAudioData();
+        _outerSpaceHoldActive = false;
+    }
 
-        var go = new GameObject("OuterSpaceSfx");
-        if (parent != null)
-            go.transform.SetParent(parent, false);
-        go.transform.position = center;
-
-        var source = go.AddComponent<AudioSource>();
-        source.clip = outerSpaceClip;
-        source.loop = true;
-        source.volume = 0f;
-        source.spatialBlend = 1f;
-        source.rolloffMode = AudioRolloffMode.Linear;
-        source.minDistance = outerSpaceMinDistance;
-        source.maxDistance = outerSpaceMaxDistance;
-        source.dopplerLevel = 0f;
-        source.playOnAwake = false;
-        source.Play();
+    IEnumerator OuterSpaceAudioRoutine()
+    {
+        _outerSpaceSource.clip = outerSpaceClip;
+        _outerSpaceSource.volume = 0f;
+        _outerSpaceSource.Play();
 
         var fadeIn = Mathf.Max(outerSpaceFadeInSeconds, 0.01f);
         var elapsed = 0f;
         while (elapsed < fadeIn)
         {
             elapsed += Time.deltaTime;
-            var t = Mathf.SmoothStep(0f, 1f, elapsed / fadeIn);
-            source.volume = outerSpaceVolume * t;
+            _outerSpaceSource.volume = outerSpaceVolume * Mathf.SmoothStep(0f, 1f, elapsed / fadeIn);
             yield return null;
         }
 
-        source.volume = outerSpaceVolume;
+        _outerSpaceSource.volume = outerSpaceVolume;
+
+        while (_outerSpaceHoldActive)
+            yield return null;
 
         var fadeOut = Mathf.Max(outerSpaceFadeOutSeconds, 0.01f);
         elapsed = 0f;
         while (elapsed < fadeOut)
         {
             elapsed += Time.deltaTime;
-            var t = Mathf.SmoothStep(0f, 1f, elapsed / fadeOut);
-            source.volume = outerSpaceVolume * (1f - t);
+            _outerSpaceSource.volume = outerSpaceVolume * (1f - Mathf.SmoothStep(0f, 1f, elapsed / fadeOut));
             yield return null;
         }
 
-        source.volume = 0f;
-        source.Stop();
-        Destroy(go);
+        _outerSpaceSource.Stop();
+        _outerSpaceSource.volume = 0f;
         _outerSpaceRoutine = null;
     }
 }

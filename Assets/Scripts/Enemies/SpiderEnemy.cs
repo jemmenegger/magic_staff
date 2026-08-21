@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>Spider that can be zapped by the staff lightning beam. Dies in a soft steam puff.</summary>
@@ -32,6 +33,9 @@ public class SpiderEnemy : MonoBehaviour
     [SerializeField] float floorSplashLifetime = 26f;
 
     static Material _smokeMaterialTemplate;
+    static readonly List<SpiderEnemy> ActiveSpiders = new();
+
+    public static IReadOnlyList<SpiderEnemy> AllActive => ActiveSpiders;
 
     bool _dead;
     int _health;
@@ -46,6 +50,23 @@ public class SpiderEnemy : MonoBehaviour
     {
         _spawner = spawner;
         _spawnWaveIndex = waveIndex;
+    }
+
+    void OnEnable()
+    {
+        if (!ActiveSpiders.Contains(this))
+            ActiveSpiders.Add(this);
+    }
+
+    void OnDisable()
+    {
+        ActiveSpiders.Remove(this);
+    }
+
+    void OnDestroy()
+    {
+        if (!_dead && _spawner != null && _spawnWaveIndex >= 0)
+            _spawner.NotifyEnemyKilled(this, _spawnWaveIndex);
     }
 
     void Awake()
@@ -362,22 +383,13 @@ public class SpiderEnemy : MonoBehaviour
         if (clip.loadState != AudioDataLoadState.Loaded)
             clip.LoadAudioData();
 
-        var go = new GameObject(objectName);
-        go.transform.position = position;
-
-        var source = go.AddComponent<AudioSource>();
-        source.clip = clip;
-        source.volume = volume;
-        source.pitch = pitch;
-        source.spatialBlend = 1f;
-        source.rolloffMode = AudioRolloffMode.Linear;
-        source.minDistance = minDistance;
-        source.maxDistance = maxDistance;
-        source.dopplerLevel = 0f;
-        source.playOnAwake = false;
-        source.Play();
-
-        var lifetime = Mathf.Max(clip.length, 0.35f) / Mathf.Max(source.pitch, 0.01f) + 0.15f;
-        Destroy(go, lifetime);
+        StaffSpatialSfxPool.TryPlay(
+            clip,
+            position,
+            volume,
+            minDistance,
+            maxDistance,
+            new Vector2(pitch, pitch),
+            StaffSpatialSfxPool.Category.Combat);
     }
 }

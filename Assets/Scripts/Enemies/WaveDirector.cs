@@ -12,6 +12,8 @@ public class WaveDirector : MonoBehaviour
     [SerializeField] bool loopWaves;
     [Tooltip("Wait for voice \"begin\" before wave 1 starts.")]
     [SerializeField] bool waitForVoiceBegin = true;
+    [Tooltip("Brief pause after wave 0 starts before spawners fire (spreads begin hitch).")]
+    [SerializeField] float firstWaveSpawnDelay = 0.4f;
 
     readonly List<EnemySpawner> _spawners = new();
     readonly HashSet<EnemySpawner> _clearedSpawners = new();
@@ -23,6 +25,8 @@ public class WaveDirector : MonoBehaviour
     public bool HasBegun => _wavesStarted;
 
     public event System.Action<int> WaveStarted;
+    public event System.Action<int> WaveCleared;
+    public event System.Action WavesBegun;
     public event System.Action WaveSequenceCompleted;
 
     void Awake()
@@ -60,12 +64,29 @@ public class WaveDirector : MonoBehaviour
     /// <summary>Starts the global wave timeline once (voice "begin" or manual call).</summary>
     public bool TryBeginWaves()
     {
+        CollectSpawners();
+        WaveCount = ComputeWaveCount();
+
         if (_wavesStarted || WaveCount <= 0 || _spawners.Count == 0)
             return false;
 
         _wavesStarted = true;
-        StartCoroutine(RunWaves());
+        WavesBegun?.Invoke();
+        StartCoroutine(BeginWhenReady());
         return true;
+    }
+
+    IEnumerator BeginWhenReady()
+    {
+        const float maxWaitSeconds = 12f;
+        var waited = 0f;
+        while (!WaveSpawnPrewarm.IsReady && waited < maxWaitSeconds)
+        {
+            waited += Time.deltaTime;
+            yield return null;
+        }
+
+        yield return StartCoroutine(RunWaves());
     }
 
     public void Register(EnemySpawner spawner)
@@ -74,6 +95,7 @@ public class WaveDirector : MonoBehaviour
             return;
 
         _spawners.Add(spawner);
+        WaveCount = Mathf.Max(WaveCount, ComputeWaveCount());
     }
 
     public void NotifySpawnerWaveCleared(EnemySpawner spawner, int waveIndex)
@@ -113,11 +135,20 @@ public class WaveDirector : MonoBehaviour
 
                 WaveStarted?.Invoke(waveIndex);
 
-                foreach (var spawner in _spawners)
-                    spawner.BeginWave(waveIndex);
+                if (waveIndex == 0 && firstWaveSpawnDelay > 0f)
+                    yield return new WaitForSeconds(firstWaveSpawnDelay);
+
+                for (var i = 0; i < _spawners.Count; i++)
+                {
+                    _spawners[i].BeginWave(waveIndex);
+                    if (waveIndex == 0)
+                        yield return null;
+                }
 
                 while (_clearedSpawners.Count < _spawners.Count)
                     yield return null;
+
+                WaveCleared?.Invoke(waveIndex);
 
                 if (delayBetweenWaves > 0f && waveIndex < WaveCount - 1)
                     yield return new WaitForSeconds(delayBetweenWaves);

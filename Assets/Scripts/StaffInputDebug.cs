@@ -9,7 +9,7 @@ public class StaffInputDebug : MonoBehaviour
 {
     [SerializeField] Text guideText;
     [SerializeField] Text staffDiagnosticsText;
-    [SerializeField] bool createGuideTextIfMissing = true;
+    [SerializeField] bool createGuideTextIfMissing = false;
     [SerializeField] float guideRefreshInterval = 0.25f;
 
     StaffVoiceSummon _voice;
@@ -24,12 +24,12 @@ public class StaffInputDebug : MonoBehaviour
         "1. Say <b>Unveil</b> → draw window (crystal stays dim)\n" +
         "2. Draw <b>∞</b> (ends must meet) or <b>spiral</b> (open, ~3 turns inward)\n" +
         "3. While drawing:\n" +
-        "   • ∞ + <b>eclipse of the seven skies</b> (10s cd, right gem)\n" +
-        "   • spiral + <b>astro/astral implosion</b> (10s cd, left gem)\n" +
+        "   • ∞ + <b>eclipse of the seven skies</b> (10s cd, right blue gem)\n" +
+        "   • spiral + <b>astro/astral implosion</b> (10s cd, left ruby gem)\n" +
         "4. Finish shape → crystal glow + projectile\n" +
         "   Ding + enhanced marker if phrase was queued\n\n" +
         "<b>CONTROLLERS</b>\n" +
-        "Left X → Unveil  |  Left Y → Eclipse  |  Right Y → Astral\n" +
+        "Left X → Unveil  |  Left Y → Astral  |  Right Y → Eclipse\n" +
         "Poke forward-back → lightning beam\n\n" +
         "<b>LIVE</b>";
 
@@ -63,9 +63,9 @@ public class StaffInputDebug : MonoBehaviour
         if (OVRInput.GetDown(OVRInput.Button.Two, OVRInput.Controller.LTouch))
             FlashButton("Left X → Unveil");
         if (OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.LTouch))
-            FlashButton("Left Y → Eclipse");
+            FlashButton("Left Y → Astral");
         if (OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.RTouch))
-            FlashButton("Right Y → Astral");
+            FlashButton("Right Y → Eclipse");
         if (OVRInput.GetDown(OVRInput.Button.One, OVRInput.Controller.RTouch))
             FlashButton("RTouch A");
         if (OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch))

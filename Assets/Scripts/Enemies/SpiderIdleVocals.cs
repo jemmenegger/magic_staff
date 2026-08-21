@@ -12,11 +12,11 @@ public class SpiderIdleVocals : MonoBehaviour
 
     [Header("Timing")]
     [Tooltip("Random wait between vocal attempts.")]
-    [SerializeField] float minInterval = 5f;
-    [SerializeField] float maxInterval = 12f;
+    [SerializeField] float minInterval = 7f;
+    [SerializeField] float maxInterval = 14f;
     [Tooltip("Chance each interval actually plays (0–1).")]
     [Range(0f, 1f)]
-    [SerializeField] float playChance = 0.85f;
+    [SerializeField] float playChance = 0.55f;
     [SerializeField] Vector2 startDelayRange = new(0.8f, 4f);
 
     [Header("Audio")]
@@ -93,25 +93,15 @@ public class SpiderIdleVocals : MonoBehaviour
         var scale = Mathf.Max(transform.lossyScale.x, transform.lossyScale.y, transform.lossyScale.z, 0.5f);
         var loudness = volume * volumeScale * Mathf.Lerp(0.9f, 1.2f, Mathf.InverseLerp(0.5f, 2.5f, scale));
 
-        var go = new GameObject("SpiderIdleVocalSfx");
-        go.transform.position = transform.position;
-
-        var source = go.AddComponent<AudioSource>();
-        source.clip = clip;
-        source.volume = loudness;
-        source.spatialBlend = 1f;
-        source.spatialize = true;
-        source.spread = 0f;
-        source.rolloffMode = AudioRolloffMode.Logarithmic;
-        source.minDistance = minDistance;
-        source.maxDistance = maxDistance;
-        source.dopplerLevel = 0f;
-        source.playOnAwake = false;
-
-        var pitch = SpellDrawSlowMotionAudio.ConfigureSpatialOneShot(go, source, pitchRange);
-        source.Play();
-
-        Destroy(go, SpellDrawSlowMotionAudio.OneShotLifetime(clip, pitch, 0.12f));
+        StaffSpatialSfxPool.TryPlay(
+            clip,
+            transform.position,
+            loudness,
+            minDistance,
+            maxDistance,
+            pitchRange,
+            StaffSpatialSfxPool.Category.Vocal,
+            spatialize: true);
     }
 
     static AudioClip PickRandomClip(AudioClip[] clips)

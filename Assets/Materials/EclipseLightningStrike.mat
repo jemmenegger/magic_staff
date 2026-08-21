@@ -25,11 +25,11 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _EdgeSoftness: 0.35
-    - _Intensity: 3
-    - _NoiseScale: 18
-    - _ScrollSpeed: 14
+    - _EdgeSoftness: 0.1
+    - _Intensity: 6.2
+    - _NoiseScale: 22
+    - _ScrollSpeed: 18
     m_Colors:
-    - _BaseColor: {r: 2.5, g: 3.8, b: 6.5, a: 1}
+    - _BaseColor: {r: 5.5, g: 7.2, b: 11, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

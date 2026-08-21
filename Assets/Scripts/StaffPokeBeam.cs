@@ -462,21 +462,14 @@ public class StaffPokeBeam : MonoBehaviour
         var lengthT = Mathf.InverseLerp(0.05f, maxBeamLength, boltLength);
         var volume = Mathf.Lerp(minHitVolume, maxHitVolume, lengthT);
 
-        var go = new GameObject("LightningHitSfx");
-        go.transform.position = position;
-
-        var source = go.AddComponent<AudioSource>();
-        source.clip = clip;
-        source.volume = volume;
-        source.spatialBlend = 1f;
-        source.rolloffMode = AudioRolloffMode.Logarithmic;
-        source.minDistance = hitMinDistance;
-        source.maxDistance = hitAudibleRange;
-        source.dopplerLevel = 0f;
-        source.playOnAwake = false;
-        source.Play();
-
-        Destroy(go, clip.length + 0.15f);
+        StaffSpatialSfxPool.TryPlay(
+            clip,
+            position,
+            volume,
+            hitMinDistance,
+            hitAudibleRange,
+            new Vector2(0.94f, 1.06f),
+            StaffSpatialSfxPool.Category.Combat);
     }
 
     static void TryDamageSpider(Collider hitCollider, Vector3 hitPoint)

@@ -119,37 +119,6 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!1 &44464210
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 44464211}
-  m_Layer: 0
-  m_Name: 5
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &44464211
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 44464210}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 13.8, y: 0.524, z: 3.3}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1480342140}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &56686491
 GameObject:
   m_ObjectHideFlags: 0
@@ -529,7 +498,7 @@ MonoBehaviour:
   spitTarget: {fileID: 1728136205}
   walkPath: {fileID: 1480342139}
   loopPath: 0
-  walkSpeed: 0.75
+  walkSpeed: 0.62
   spitTargetForwardDistance: 5
   useWaves: 1
   waves:
@@ -538,19 +507,25 @@ MonoBehaviour:
   - groups: []
     delayBetweenGroups: 0
   - groups:
+    - count: 2
     - count: 3
-    - count: 3
+    - count: 2
     delayBetweenGroups: 10
   - groups:
     - count: 4
     - count: 2
-    - count: 3
     delayBetweenGroups: 12
-  delayBetweenSpawns: 4
+  - groups:
+    - count: 3
+    - count: 3
+    - count: 4
+    - count: 2
+    delayBetweenGroups: 12
+  delayBetweenSpawns: 3.5
   interval: 10
   countPerSpawn: 1
-  maxAlive: 10
-  spawnFx: {fileID: 0}
+  maxAlive: 15
+  spawnFx: {fileID: 1999100004}
   waveSlots: []
 --- !u!4 &229023325
 Transform:
@@ -884,27 +859,32 @@ MonoBehaviour:
   spitTarget: {fileID: 1728136205}
   walkPath: {fileID: 342386898}
   loopPath: 0
-  walkSpeed: 0.5
+  walkSpeed: 0.66
   spitTargetForwardDistance: 5
   useWaves: 1
   waves:
   - groups: []
     delayBetweenGroups: 0
   - groups:
-    - count: 4
-    delayBetweenGroups: 0
+    - count: 3
+    - count: 2
+    delayBetweenGroups: 8
   - groups:
     - count: 3
-    delayBetweenGroups: 0
+    delayBetweenGroups: 7
   - groups:
     - count: 3
+    - count: 3
+    delayBetweenGroups: 15
+  - groups:
+    - count: 2
     - count: 3
     delayBetweenGroups: 15
   delayBetweenSpawns: 5
   interval: 10
   countPerSpawn: 1
   maxAlive: 10
-  spawnFx: {fileID: 0}
+  spawnFx: {fileID: 1999100004}
   waveSlots: []
 --- !u!4 &273688484
 Transform:
@@ -1051,7 +1031,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 400000, guid: b1d30d063294e1e45813a476abf306f7, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 33.91
+      value: 35.33
       objectReference: {fileID: 0}
     - target: {fileID: 400000, guid: b1d30d063294e1e45813a476abf306f7, type: 3}
       propertyPath: m_LocalPosition.y
@@ -1059,7 +1039,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 400000, guid: b1d30d063294e1e45813a476abf306f7, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 10.74
+      value: 11.33
       objectReference: {fileID: 0}
     - target: {fileID: 400000, guid: b1d30d063294e1e45813a476abf306f7, type: 3}
       propertyPath: m_LocalRotation.w
@@ -1197,11 +1177,12 @@ MonoBehaviour:
   spitTarget: {fileID: 1728136205}
   walkPath: {fileID: 1139041241}
   loopPath: 0
-  walkSpeed: 0.5
+  walkSpeed: 0.42
   spitTargetForwardDistance: 5
   useWaves: 1
   waves:
-  - groups: []
+  - groups:
+    - count: 2
     delayBetweenGroups: 1
   - groups:
     - count: 2
@@ -1214,11 +1195,15 @@ MonoBehaviour:
     - count: 3
     - count: 1
     delayBetweenGroups: 20
-  delayBetweenSpawns: 5
+  - groups:
+    - count: 2
+    - count: 2
+    delayBetweenGroups: 20
+  delayBetweenSpawns: 7
   interval: 10
   countPerSpawn: 1
   maxAlive: 10
-  spawnFx: {fileID: 0}
+  spawnFx: {fileID: 1999100004}
   waveSlots: []
 --- !u!4 &361486717
 Transform:
@@ -2551,7 +2536,7 @@ MonoBehaviour:
   spitTarget: {fileID: 1728136205}
   walkPath: {fileID: 721869727}
   loopPath: 0
-  walkSpeed: 0.5
+  walkSpeed: 0.42
   spitTargetForwardDistance: 5
   useWaves: 1
   waves:
@@ -2572,11 +2557,16 @@ MonoBehaviour:
     - count: 1
     - count: 2
     delayBetweenGroups: 13
-  delayBetweenSpawns: 5
+  - groups:
+    - count: 2
+    - count: 2
+    - count: 3
+    delayBetweenGroups: 13
+  delayBetweenSpawns: 7
   interval: 10
   countPerSpawn: 1
   maxAlive: 10
-  spawnFx: {fileID: 0}
+  spawnFx: {fileID: 1999100004}
   waveSlots: []
 --- !u!4 &810386863
 Transform:
@@ -2664,7 +2654,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 400000, guid: b1d30d063294e1e45813a476abf306f7, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 24.95
+      value: 25.54
       objectReference: {fileID: 0}
     - target: {fileID: 400000, guid: b1d30d063294e1e45813a476abf306f7, type: 3}
       propertyPath: m_LocalRotation.w
@@ -2828,7 +2818,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8795309753101909627, guid: c6d41359c2328684a907f9512ad509cb, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: c6d41359c2328684a907f9512ad509cb, type: 3}
       propertyPath: m_LocalPosition.x
@@ -2911,7 +2901,8 @@ PrefabInstance:
       value: 
       objectReference: {fileID: 2100000, guid: 2c4d6ab29cff47644b5f868a9818e106, type: 2}
     m_RemovedComponents: []
-    m_RemovedGameObjects: []
+    m_RemovedGameObjects:
+    - {fileID: -8795309753101909627, guid: c6d41359c2328684a907f9512ad509cb, type: 3}
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: c6d41359c2328684a907f9512ad509cb, type: 3}
@@ -3300,11 +3291,6 @@ PrefabInstance:
 Transform:
   m_CorrespondingSourceObject: {fileID: 488160, guid: d9809c5e8418bb047bf2c8ba1d1a2cec, type: 3}
   m_PrefabInstance: {fileID: 1097400476}
-  m_PrefabAsset: {fileID: 0}
---- !u!4 &1121614454 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: 8320798203411993229, guid: b698aaa753b355a4c80a0c1fad5dc7ea, type: 3}
-  m_PrefabInstance: {fileID: 1507715498}
   m_PrefabAsset: {fileID: 0}
 --- !u!1001 &1122465300
 PrefabInstance:
@@ -4410,7 +4396,6 @@ MonoBehaviour:
   - {fileID: 276307848}
   - {fileID: 690884403}
   - {fileID: 692108513}
-  - {fileID: 44464211}
   loop: 0
   segmentsPerCurve: 20
   snapSamplesToGround: 1
@@ -4442,7 +4427,6 @@ Transform:
   - {fileID: 276307848}
   - {fileID: 690884403}
   - {fileID: 692108513}
-  - {fileID: 44464211}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 26.408, z: 0}
 --- !u!1 &1482708645
@@ -4470,7 +4454,7 @@ Transform:
   m_GameObject: {fileID: 1482708645}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 8.94, y: 0, z: 1.62}
+  m_LocalPosition: {x: 8.94, y: 0, z: 1.78}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4575,10 +4559,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects:
     - {fileID: -8795309753101909627, guid: b698aaa753b355a4c80a0c1fad5dc7ea, type: 3}
-    m_AddedGameObjects:
-    - targetCorrespondingSourceObject: {fileID: 8320798203411993229, guid: b698aaa753b355a4c80a0c1fad5dc7ea, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1716476901}
+    m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: b698aaa753b355a4c80a0c1fad5dc7ea, type: 3}
 --- !u!4 &1507715499 stripped
@@ -4790,8 +4771,8 @@ Transform:
   m_GameObject: {fileID: 1562967461}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 2, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalPosition: {x: -2.23, y: 2, z: 0}
+  m_LocalScale: {x: 0.7056354, y: 0.7056354, z: 0.7056354}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1999000011}
@@ -9715,6 +9696,7 @@ GameObject:
   - component: {fileID: 1618765689}
   - component: {fileID: 1618765688}
   - component: {fileID: 1618765687}
+  - component: {fileID: 1618765691}
   m_Layer: 0
   m_Name: fog
   m_TagString: Untagged
@@ -9809,12 +9791,31 @@ Transform:
   m_GameObject: {fileID: 1618765686}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.2, y: -3.47, z: -0.2}
-  m_LocalScale: {x: 200, y: 0.43967265, z: 200}
+  m_LocalPosition: {x: -18.23, y: -1.64, z: -16.31}
+  m_LocalScale: {x: 219.75763, y: 0.8105552, z: 186.50383}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1618765691
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1618765686}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b5e8f0d32a9c4b7e8d1f6a3c2b0e9d8f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NarratorLevelFogReactive
+  audioLevel: {fileID: 1999100008}
+  fogRenderer: {fileID: 1618765688}
+  idleColor: {r: 0, g: 0, b: 0, a: 0}
+  speakColor: {r: 1.55, g: 1.42, b: 2.05, a: 1}
+  speakEmission: {r: 0.85, g: 0.78, b: 1.35, a: 1}
+  speakBrightnessMul: 1.85
+  speakBoostFloor: 0.35
 --- !u!1 &1629133882
 GameObject:
   m_ObjectHideFlags: 0
@@ -9922,16 +9923,15 @@ MonoBehaviour:
   minSpiralOuterRadius: 0.05
   maxSpiralOuterRadius: 0.5
   recognizeCooldown: 1.5
+  shapeCheckInterval: 0.12
   enemySlowScale: 0.28
   crystalSpell: {fileID: 1629133888}
   markerProjectile: {fileID: 0}
   eclipseCooldown: {fileID: 1629133891}
   astralCooldown: {fileID: 1629133892}
   drawingLoopClip: {fileID: 8300000, guid: 23559aaaabfdbe34aabaf476b6d5b2b4, type: 3}
-  successClip: {fileID: 8300000, guid: cc9e5fc74075ced4f9fdec95c927de14, type: 3}
   cancelClip: {fileID: 8300000, guid: fef9eafb469fa9946a83a8d377576e91, type: 3}
   drawingVolume: 0.15
-  successVolume: 0.3
   cancelVolume: 0.85
   drawingFadeSeconds: 0.35
 --- !u!114 &1629133886
@@ -10001,14 +10001,14 @@ MonoBehaviour:
   spellDrawer: {fileID: 1629133885}
   eclipseCooldown: {fileID: 1629133891}
   astralCooldown: {fileID: 1629133892}
+  beginIntents: begin
+  beginKeywords: begin
   armIntents: unveil,available,unavailable
   armKeywords: unveil,available,unavailable
   eclipseIntents: eclipse_of_the_seven_skies,eclipse
   eclipseKeywords: eclipse of the seven skies,eclipse,seven skies
   astralIntents: astroimplosion,astro_implosion,astral_implosion,astral
   astralKeywords: astro implosion,astroimplosion,astral implosion,astral,astro
-  beginIntents: begin
-  beginKeywords: begin
   drawWindowSeconds: 8
   listenContinuously: 1
   usePlatformServices: 0
@@ -10049,36 +10049,36 @@ MonoBehaviour:
   queuedPreviewTintStrength: 0.42
   queuedPreviewFadeSeconds: 0.25
   logCrystalSetup: 0
-  eclipseBaseTint: {r: 1.35, g: 0.45, b: 0.24, a: 1}
-  eclipseEmissionTint: {r: 2.6, g: 0.48, b: 0.16, a: 1}
-  eclipseLightTint: {r: 2.6, g: 0.48, b: 0.16, a: 1}
-  astralBaseTint: {r: 0.68, g: 0.58, b: 1.42, a: 1}
-  astralEmissionTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
-  astralLightTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
-  circleBaseTint: {r: 1.05, g: 0.72, b: 0.62, a: 1}
-  circleEmissionTint: {r: 1.15, g: 0.55, b: 0.42, a: 1}
-  circleLightTint: {r: 0.72, g: 0.95, b: 0.88, a: 1}
+  eclipseBaseTint: {r: 0.68, g: 0.58, b: 1.42, a: 1}
+  eclipseEmissionTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
+  eclipseLightTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
+  astralBaseTint: {r: 1.35, g: 0.45, b: 0.24, a: 1}
+  astralEmissionTint: {r: 2.6, g: 0.48, b: 0.16, a: 1}
+  astralLightTint: {r: 2.6, g: 0.48, b: 0.16, a: 1}
+  circleBaseTint: {r: 0.68, g: 0.58, b: 1.42, a: 1}
+  circleEmissionTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
+  circleLightTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
   spiralBaseTint: {r: 0.62, g: 1.05, b: 0.82, a: 1}
   spiralEmissionTint: {r: 0.38, g: 1.05, b: 0.72, a: 1}
   spiralLightTint: {r: 0.55, g: 0.95, b: 0.82, a: 1}
-  circleLightColor: {r: 0.26072446, g: 0.8773585, b: 0.7909629, a: 1}
+  circleLightColor: {r: 0.22, g: 0.48, b: 1, a: 1}
   circleLightIntensity: 0.035
-  circleBaseColor: {r: 0.55, g: 0.32, b: 0.28, a: 1}
-  circleEmission: {r: 0.45, g: 0.22, b: 0.18, a: 1}
-  eclipseLightColor: {r: 1, g: 0.24, b: 0.08, a: 1}
+  circleBaseColor: {r: 0.62, g: 0.22, b: 0.95, a: 1}
+  circleEmission: {r: 0.42, g: 0.72, b: 2.15, a: 1}
+  eclipseLightColor: {r: 0.22, g: 0.48, b: 1, a: 1}
   eclipseLightIntensity: 0.26
-  eclipseBaseColor: {r: 0.95, g: 0.45, b: 0.18, a: 1}
-  eclipseEmission: {r: 1.2, g: 0.65, b: 0.2, a: 1}
+  eclipseBaseColor: {r: 0.62, g: 0.22, b: 0.95, a: 1}
+  eclipseEmission: {r: 7, g: 12, b: 36, a: 1}
   spiralLightColor: {r: 0.35, g: 0.95, b: 0.72, a: 1}
   spiralLightIntensity: 0.035
   spiralBaseColor: {r: 0.28, g: 0.55, b: 0.42, a: 1}
   spiralEmission: {r: 0.22, g: 0.55, b: 0.38, a: 1}
-  astralLightColor: {r: 0.22, g: 0.48, b: 1, a: 1}
+  astralLightColor: {r: 1, g: 0.24, b: 0.08, a: 1}
   astralLightIntensity: 0.28
-  astralBaseColor: {r: 0.62, g: 0.22, b: 0.95, a: 1}
-  astralEmission: {r: 0.95, g: 0.35, b: 1.35, a: 1}
+  astralBaseColor: {r: 0.95, g: 0.45, b: 0.18, a: 1}
+  astralEmission: {r: 36, g: 6.5, b: 2.2, a: 1}
   dingClip: {fileID: 8300000, guid: 207ee592145fba544815e05656a8c8c8, type: 3}
-  dingVolume: 1
+  dingVolume: 0.75
   burstColor: {r: 1, g: 0.78, b: 0.35, a: 0.45}
   burstStartScale: 0.04
   burstEndScale: 0.2
@@ -10105,7 +10105,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StaffInputDebug
   guideText: {fileID: 0}
   staffDiagnosticsText: {fileID: 0}
-  createGuideTextIfMissing: 1
+  createGuideTextIfMissing: 0
   guideRefreshInterval: 0.25
 --- !u!114 &1629133890
 MonoBehaviour:
@@ -10122,7 +10122,7 @@ MonoBehaviour:
   launchPoint: {fileID: 2070662494}
   aimReference: {fileID: 1087099987}
   eclipseStrike: {fileID: 1629133893}
-  astralImplosion: {fileID: 0}
+  astralImplosion: {fileID: 1629133894}
   chargeDelay: 2.3
   chargeClip: {fileID: 8300000, guid: 0467bf20b90e7a74da7aff319024faf5, type: 3}
   chargeVolume: 0.85
@@ -10156,9 +10156,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StaffGloveGemCooldown
   spellLabel: Eclipse
   hand: 1
-  cooldownSeconds: 10
+  cooldownSeconds: 20
   gemRenderer: {fileID: 0}
-  cooldownEmissionScale: 0.12
+  gemMaterialHint: Saphire
+  useSpellEmissionColor: 1
+  gemEmissionTint: {r: 1, g: 1, b: 1, a: 1}
+  cooldownEmissionScale: 0.04
   readyIdleEmissionScale: 1.35
   readyPulseEmissionScale: 4.5
   pulseUpSeconds: 0.35
@@ -10187,9 +10190,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StaffGloveGemCooldown
   spellLabel: Astral
   hand: 0
-  cooldownSeconds: 10
+  cooldownSeconds: 20
   gemRenderer: {fileID: 0}
-  cooldownEmissionScale: 0.12
+  gemMaterialHint: ruby
+  useSpellEmissionColor: 1
+  gemEmissionTint: {r: 1, g: 1, b: 1, a: 1}
+  cooldownEmissionScale: 0.04
   readyIdleEmissionScale: 1.35
   readyPulseEmissionScale: 4.5
   pulseUpSeconds: 0.35
@@ -10218,43 +10224,58 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StaffEclipseLightningStrike
   lightningPostFx: {fileID: 0}
   boltMaterialTemplate: {fileID: 2100000, guid: c3d4e5f6789012345678abcdef012345, type: 2}
-  strikeHeight: 104
-  boltTravelSpeed: 165
-  startCoreWidth: 0.38
-  endCoreWidth: 0.045
-  startHaloWidth: 0.72
-  endHaloWidth: 0.09
+  strikeHeight: 50
+  snapImpactToGround: 1
+  groundSnapRayHeight: 12
+  groundSnapMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  groundImpactStemLength: 0.42
+  boltTravelSpeed: 118
+  startCoreWidth: 0.43
+  endCoreWidth: 0.05
+  startHaloWidth: 0.38
+  endHaloWidth: 0.28
+  startOuterWidth: 1.75
+  endOuterWidth: 0.72
+  ghostPathWidth: 0.33
+  ghostPathAlpha: 0.462
+  boltShaderIntensity: 3.94
+  boltShaderEdgeSoftness: 0.16
   jagSegments: 32
   jagAmount: 0.88
   wobbleSpeed: 48
-  fadeDuration: 0.38
+  holdBoltSeconds: 0.09
+  fadeDuration: 0.19
   maxConcurrentStrikes: 2
+  maxBoltTravelSeconds: 0.22
   coreColor: {r: 0.92, g: 0.97, b: 1, a: 1}
   haloColor: {r: 0.72, g: 0.88, b: 1, a: 0.62}
-  lightPeakIntensity: 68
-  lightRange: 48
-  lightFadeDuration: 0.55
-  lightColor: {r: 0.88, g: 0.94, b: 1, a: 1}
-  scorchRadius: 4
-  scorchLifetime: 2.6
-  floorEffectDelay: 0.05
+  lightPeakIntensity: 10
+  lightRange: 11.8
+  lightFadeDuration: 0.085
+  lightColor: {r: 0.92, g: 0.96, b: 1, a: 1}
+  scorchRadius: 0.95
+  scorchLifetime: 0.8
   spawnFloorGlow: 0
-  floorSpikeCount: 12
-  floorSpikeLength: 3.8
-  floorSpikeWidth: 0.055
-  floorSpikeFadeDuration: 0.65
+  floorSpikeCount: 3
+  floorSpikeLength: 1.35
+  floorSpikeAngleOffset: 180
+  floorSpikeSegments: 9
+  floorSpikeJagAmount: 0.24
+  floorSpikeWidth: 0.05
+  floorSpikeHaloWidth: 0.078
+  floorSpikeFadeDuration: 0.225
   killRadius: 6
   useHorizontalKillRadius: 1
   strikeClips:
-  - {fileID: 8300000, guid: b3f6a2adf5f192d4db364d26230575ec, type: 3}
-  - {fileID: 8300000, guid: a9fee1836f2afe045bd22d694a461da0, type: 3}
-  impactClips:
-  - {fileID: 8300000, guid: 17ba00fb1b7784447a90b53974fdd203, type: 3}
-  - {fileID: 8300000, guid: 2ff5ea8f5a2bc2c40be1b3b0dfc70841, type: 3}
-  - {fileID: 8300000, guid: c41f222378d10a446b783e45d3cfccfe, type: 3}
-  strikeVolume: 0.9
-  impactVolume: 1
-  audibleRange: 28
+  - {fileID: 8300000, guid: e0d95d74221b5ac4395d516d8470b5bd, type: 3}
+  - {fileID: 8300000, guid: 4717401c9cf19eb4e9ecc72f89f44020, type: 3}
+  - {fileID: 8300000, guid: 6a6729db790cbbd4d966d87b4b948204, type: 3}
+  impactClips: []
+  strikeVolume: 0.42
+  impactVolume: 0.55
+  useGlobalStrikeAudio: 1
 --- !u!114 &1629133894
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -10271,29 +10292,31 @@ MonoBehaviour:
   useHorizontalRadius: 1
   orbitRadius: 0.62
   groundOffset: 0.02
-  pullDuration: 1.15
-  holdDuration: 2.6
-  releaseDuration: 0.35
+  pullDuration: 3.15
+  holdDuration: 4.65
   maxConcurrentEffects: 1
-  pullSpeed: 7.5
+  pullSpeed: 6.2
   holdWobbleRadius: 0.08
   holdWobbleSpeed: 1.35
-  auraVisualRadius: 4.2
+  returnWalkSpeed: 5.4
+  returnArrivalRadius: 0.14
+  maxReturnWalkSeconds: 12
+  disableSpiderLegsDuringEffect: 1
+  auraVisualRadius: 6.8
   coreVoidRadius: 1.35
-  accretionRingRadius: 5.4
-  auraLifetime: 4.2
-  auraColor: {r: 0.03, g: 0.02, b: 0.08, a: 0.82}
-  accretionColor: {r: 3.2, g: 1.6, b: 5.8, a: 1}
-  darkLightIntensity: 2.4
-  darkLightRange: 10
+  accretionRingRadius: 4.2
+  auraLifetime: 7.8
+  auraColor: {r: 0.03, g: 0.02, b: 0.08, a: 0.88}
+  accretionColor: {r: 3.2, g: 0.75, b: 0.35, a: 1}
+  darkLightIntensity: 5.5
+  darkLightRange: 18
   rimLightIntensity: 12
   rimLightRange: 14
   outerSpaceClip: {fileID: 8300000, guid: 7f33ed6578fdfa842840039f0d9c4cc3, type: 3}
-  outerSpaceVolume: 0.88
-  outerSpaceFadeInSeconds: 1.1
-  outerSpaceFadeOutSeconds: 1.35
-  outerSpaceMinDistance: 2
-  outerSpaceMaxDistance: 24
+  outerSpaceVolume: 0.55
+  outerSpaceFadeInSeconds: 1.65
+  outerSpaceFadeOutSeconds: 2.025
+  useGlobalAudio: 1
 --- !u!1 &1651356987
 GameObject:
   m_ObjectHideFlags: 0
@@ -10325,133 +10348,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 83958410}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1716476900
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1716476901}
-  - component: {fileID: 1716476903}
-  - component: {fileID: 1716476902}
-  m_Layer: 0
-  m_Name: Point Light
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 0
---- !u!4 &1716476901
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1716476900}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0.83158755, y: -0.040916737, z: 0.023416705, w: 0.5533892}
-  m_LocalPosition: {x: 0.000457, y: -0.002242, z: -0.004237}
-  m_LocalScale: {x: 0.07800692, y: 0.07800691, z: 0.078006946}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1121614454}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1716476902
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1716476900}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
-  m_UsePipelineSettings: 1
-  m_AdditionalLightsShadowResolutionTier: 2
-  m_CustomShadowLayers: 0
-  m_LightCookieSize: {x: 1, y: 1}
-  m_LightCookieOffset: {x: 0, y: 0}
-  m_SoftShadowQuality: 0
-  m_RenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_ShadowRenderingLayersMask:
-    serializedVersion: 0
-    m_Bits: 1
-  m_Version: 4
-  m_LightLayerMask: 1
-  m_ShadowLayerMask: 1
-  m_RenderingLayers: 1
-  m_ShadowRenderingLayers: 1
---- !u!108 &1716476903
-Light:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1716476900}
-  m_Enabled: 1
-  serializedVersion: 13
-  m_Type: 2
-  m_Color: {r: 0.9254902, g: 0.30196077, b: 0.30794743, a: 1}
-  m_Intensity: 2
-  m_Range: 0.1
-  m_SpotAngle: 30
-  m_InnerSpotAngle: 21.80208
-  m_CookieSize2D: {x: 0.5, y: 0.5}
-  m_Shadows:
-    m_Type: 0
-    m_Resolution: -1
-    m_CustomResolution: -1
-    m_Strength: 1
-    m_Bias: 0.05
-    m_NormalBias: 0.4
-    m_NearPlane: 0.2
-    m_CullingMatrixOverride:
-      e00: 1
-      e01: 0
-      e02: 0
-      e03: 0
-      e10: 0
-      e11: 1
-      e12: 0
-      e13: 0
-      e20: 0
-      e21: 0
-      e22: 1
-      e23: 0
-      e30: 0
-      e31: 0
-      e32: 0
-      e33: 1
-    m_UseCullingMatrixOverride: 0
-  m_Cookie: {fileID: 0}
-  m_DrawHalo: 0
-  m_Flare: {fileID: 0}
-  m_RenderMode: 0
-  m_CullingMask:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_RenderingLayerMask: 1
-  m_Lightmapping: 4
-  m_LightShadowCasterMode: 0
-  m_AreaSize: {x: 1, y: 1}
-  m_BounceIntensity: 1
-  m_ColorTemperature: 6570
-  m_UseColorTemperature: 0
-  m_BoundingSphereOverride: {x: 0, y: 0, z: 0, w: 0}
-  m_UseBoundingSphereOverride: 0
-  m_UseViewFrustumForShadowCasterCull: 1
-  m_ForceVisible: 0
-  m_ShapeRadius: 0.025
-  m_ShadowAngle: 0
-  m_LightUnit: 1
-  m_LuxAtDistance: 1
-  m_EnableSpotReflector: 1
 --- !u!1 &1728136204
 GameObject:
   m_ObjectHideFlags: 0
@@ -10509,7 +10405,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: e981fb367f4d8a14c839d6accdcc6588, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.94
+      value: 0.5
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: e981fb367f4d8a14c839d6accdcc6588, type: 3}
       propertyPath: m_LocalPosition.z
@@ -11077,18 +10973,20 @@ MonoBehaviour:
   spitTarget: {fileID: 1728136205}
   walkPath: {fileID: 1288248341}
   loopPath: 0
-  walkSpeed: 0.4
+  walkSpeed: 0.42
   spitTargetForwardDistance: 5
   useWaves: 1
   waves:
   - groups: []
     delayBetweenGroups: 0
-  - groups:
-    - count: 1
+  - groups: []
     delayBetweenGroups: 15
+  - groups: []
+    delayBetweenGroups: 0
   - groups:
     - count: 1
-    delayBetweenGroups: 0
+    - count: 1
+    delayBetweenGroups: 20
   - groups:
     - count: 2
     delayBetweenGroups: 15
@@ -11096,7 +10994,7 @@ MonoBehaviour:
   interval: 10
   countPerSpawn: 1
   maxAlive: 10
-  spawnFx: {fileID: 0}
+  spawnFx: {fileID: 1999100004}
   waveSlots: []
 --- !u!4 &1982040832
 Transform:
@@ -11300,6 +11198,11 @@ MonoBehaviour:
   wanderNoiseStrength: 0.016
   wanderNoiseSpeed: 0.042
   velocityDrag: 0.88
+  audioLevel: {fileID: 1999100008}
+  speakEmissionBoost: 2.6
+  speakColorBoost: 3.1
+  speakSizeBoost: 1.45
+  speakBoostFloor: 0.32
 --- !u!1 &1999100001
 GameObject:
   m_ObjectHideFlags: 0
@@ -11312,6 +11215,9 @@ GameObject:
   - component: {fileID: 1999100003}
   - component: {fileID: 1999100004}
   - component: {fileID: 1999100005}
+  - component: {fileID: 1999100006}
+  - component: {fileID: 1999100008}
+  - component: {fileID: 1999100009}
   m_Layer: 0
   m_Name: WaveDirector
   m_TagString: Untagged
@@ -11328,7 +11234,7 @@ Transform:
   m_GameObject: {fileID: 1999100001}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalPosition: {x: 2.05, y: 0, z: -2.65}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -11349,23 +11255,7 @@ MonoBehaviour:
   delayBetweenWaves: 15
   loopWaves: 0
   waitForVoiceBegin: 1
---- !u!114 &1999100005
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1999100001}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a1b2c3d4e5f6478990abcdef12345678, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::WaveBackgroundMusic
-  waveDirector: {fileID: 1999100003}
-  track: {fileID: 8300000, guid: 6aabb583431a1ab41a93c40365d7ca79, type: 3}
-  volume: 0.11
-  fadeInSeconds: 2.8
-  fadeOutSeconds: 3.4
+  firstWaveSpawnDelay: 0.4
 --- !u!114 &1999100004
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -11391,11 +11281,104 @@ MonoBehaviour:
   farVolumeBoost: 1.65
   bigEnemyVolumeBoost: 1.32
   tintColor: {r: 0.48, g: 0.96, b: 0.82, a: 1}
-  lightPeakIntensity: 5.5
-  lightRange: 6
-  lightFadeSeconds: 0.62
-  smokeScale: 7.53
-  smokeLifetime: 0.92
+  lightPeakIntensity: 10
+  lightRange: 10
+  lightFadeSeconds: 0.65
+  smokeScale: 3.5
+  smokeLifetime: 1.6
+--- !u!114 &1999100005
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1999100001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1b2c3d4e5f6478990abcdef12345678, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WaveBackgroundMusic
+  waveDirector: {fileID: 1999100003}
+  track: {fileID: 8300000, guid: 6aabb583431a1ab41a93c40365d7ca79, type: 3}
+  volume: 0.11
+  betweenWavesVolume: 0.028
+  fadeInSeconds: 2.8
+  waveRestoreFadeSeconds: 2.2
+  waveDuckFadeSeconds: 1.8
+  fadeOutSeconds: 3.4
+--- !u!114 &1999100006
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1999100001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c8d4e2f1a9b34c6d8e7f0123456789ab, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WaveStoryVoiceLines
+  waveDirector: {fileID: 1999100003}
+  introDelaySeconds: 10
+  beginDelaySeconds: 4
+  postWaveDelaySeconds: 5
+  voiceline1: {fileID: 8300000, guid: b2069d688bedaf443956a88035ec0cfa, type: 3}
+  voiceline2: {fileID: 8300000, guid: 73b9e05da54000849af8e3c12fe74887, type: 3}
+  voiceline3: {fileID: 8300000, guid: e81ddc71a5fb66048882392e7e306f03, type: 3}
+  voiceline4: {fileID: 8300000, guid: 0110bfa4e149d444f89bdad911386fa5, type: 3}
+  voiceline5: {fileID: 8300000, guid: f275467020476874cacb580bc844358e, type: 3}
+  voiceline6: {fileID: 8300000, guid: f963d99e3d5cab84884ed9978c6a9ac4, type: 3}
+  voiceline7: {fileID: 8300000, guid: 9c956351777aa0946b970c22b0f3c62d, type: 3}
+  volume: 1
+  gapBetweenLines: 0.35
+  heightAbovePlayer: 12
+  minDistance: 10
+  maxDistance: 80
+  spread: 48
+  enableReverb: 1
+  reverbPreset: 27
+  reverbDecaySeconds: 5.8
+  reverbMixMillibels: -140
+  reverbRoomMillibels: -1200
+  reverbRoomHfMillibels: -650
+  reflectionsLevelMillibels: -900
+  reflectionsDelaySeconds: 0.055
+  reverbDelaySeconds: 0.072
+  reverbDiffusion: 92
+  reverbDensity: 78
+--- !u!114 &1999100008
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1999100001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4d7e9c21f8b4a6e9c3d2b1a0f8e7d6c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NarratorAudioLevel
+  voiceLines: {fileID: 1999100006}
+  sensitivity: 42
+  attackSpeed: 16
+  releaseSpeed: 5
+--- !u!114 &1999100009
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1999100001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e2c4b6a8d0f14e3a9b7c5d1e6f8a2b4c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WaveSpawnPrewarm
+  waveDirector: {fileID: 1999100003}
+  backgroundMusic: {fileID: 1999100005}
+  startDelaySeconds: 0.35
+  hiddenEffectPosition: {x: 0, y: -80, z: 0}
+  livePrewarmFrames: 8
 --- !u!1 &2018579305
 GameObject:
   m_ObjectHideFlags: 0
@@ -11560,7 +11543,7 @@ Transform:
   m_GameObject: {fileID: 2066686319}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 13.8, y: 0.524, z: 3.3}
+  m_LocalPosition: {x: 13.8, y: 0.524, z: 2.73}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

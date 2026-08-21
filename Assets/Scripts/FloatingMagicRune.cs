@@ -44,7 +44,7 @@ public class FloatingMagicRune : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip loopClip;
-    [SerializeField] float volume = 0.32f;
+    [SerializeField] float volume = 0.22f;
     [SerializeField] float minDistance = 0.7f;
     [SerializeField] float maxDistance = 14f;
 
@@ -158,9 +158,9 @@ public class FloatingMagicRune : MonoBehaviour
 
     float SampleBobOffset()
     {
-        var t = Time.time * SpellDrawSlowMotion.Scale;
-        var mainBob = Mathf.Sin(t * bobSpeed + _phase) * bobAmplitude;
-        var driftBob = Mathf.Sin(t * bobDriftSpeed + _driftPhase) * bobDriftAmount;
+        // Use real time — runes should not follow spell slow-mo (avoids a pop when Unveil arms drawing).
+        var mainBob = Mathf.Sin(Time.time * bobSpeed + _phase) * bobAmplitude;
+        var driftBob = Mathf.Sin(Time.time * bobDriftSpeed + _driftPhase) * bobDriftAmount;
         return mainBob + driftBob;
     }
 

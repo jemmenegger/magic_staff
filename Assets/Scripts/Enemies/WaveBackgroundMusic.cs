@@ -2,7 +2,7 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// Quiet looping background bed that starts when the first combat wave begins.
+/// Looping background bed — full volume during combat waves, ducked between waves, silent after all waves.
 /// </summary>
 [RequireComponent(typeof(WaveDirector))]
 public class WaveBackgroundMusic : MonoBehaviour
@@ -10,7 +10,11 @@ public class WaveBackgroundMusic : MonoBehaviour
     [SerializeField] WaveDirector waveDirector;
     [SerializeField] AudioClip track;
     [SerializeField] float volume = 0.11f;
+    [Tooltip("Volume while waiting between waves.")]
+    [SerializeField] float betweenWavesVolume = 0.028f;
     [SerializeField] float fadeInSeconds = 2.8f;
+    [SerializeField] float waveRestoreFadeSeconds = 2.2f;
+    [SerializeField] float waveDuckFadeSeconds = 1.8f;
     [SerializeField] float fadeOutSeconds = 3.4f;
 
     AudioSource _source;
@@ -28,6 +32,7 @@ public class WaveBackgroundMusic : MonoBehaviour
             return;
 
         waveDirector.WaveStarted += HandleWaveStarted;
+        waveDirector.WaveCleared += HandleWaveCleared;
         waveDirector.WaveSequenceCompleted += HandleWaveSequenceCompleted;
     }
 
@@ -37,17 +42,47 @@ public class WaveBackgroundMusic : MonoBehaviour
             return;
 
         waveDirector.WaveStarted -= HandleWaveStarted;
+        waveDirector.WaveCleared -= HandleWaveCleared;
         waveDirector.WaveSequenceCompleted -= HandleWaveSequenceCompleted;
     }
 
     void HandleWaveStarted(int waveIndex)
     {
-        if (_started || waveIndex != 0 || track == null)
+        if (track == null)
             return;
 
-        _started = true;
         EnsureSource();
-        StartTrack();
+
+        if (!_started)
+        {
+            _started = true;
+            _source.volume = 0f;
+            _source.Play();
+            FadeToVolume(volume, waveIndex == 0 ? fadeInSeconds : waveRestoreFadeSeconds);
+            return;
+        }
+
+        if (_source.isPlaying)
+            FadeToVolume(volume, waveRestoreFadeSeconds);
+    }
+
+    void HandleWaveCleared(int waveIndex)
+    {
+        if (!_started || _source == null || !_source.isPlaying || waveDirector == null)
+            return;
+
+        if (waveIndex >= waveDirector.WaveCount - 1)
+            return;
+
+        FadeToVolume(betweenWavesVolume, waveDuckFadeSeconds);
+    }
+
+    void HandleWaveSequenceCompleted()
+    {
+        if (!_started || _source == null || !_source.isPlaying)
+            return;
+
+        FadeToVolume(0f, fadeOutSeconds, stopWhenDone: true);
     }
 
     void EnsureSource()
@@ -64,73 +99,61 @@ public class WaveBackgroundMusic : MonoBehaviour
         _source.priority = 160;
         _source.dopplerLevel = 0f;
 
-        if (track.loadState != AudioDataLoadState.Loaded)
+        if (track != null && track.loadState != AudioDataLoadState.Loaded)
             track.LoadAudioData();
     }
 
-    void StartTrack()
+    /// <summary>Decode audio and create the AudioSource before wave 1 — avoids a hitch on "begin".</summary>
+    public void Warmup()
     {
+        if (track == null)
+            return;
+
         EnsureSource();
-        if (_source.isPlaying)
-            return;
-
-        _source.Play();
-
-        if (_fadeRoutine != null)
-            StopCoroutine(_fadeRoutine);
-
-        _fadeRoutine = StartCoroutine(FadeInRoutine());
-    }
-
-    void HandleWaveSequenceCompleted()
-    {
-        if (!_started || _source == null || !_source.isPlaying)
-            return;
-
-        if (_fadeRoutine != null)
-            StopCoroutine(_fadeRoutine);
-
-        _fadeRoutine = StartCoroutine(FadeOutRoutine());
-    }
-
-    IEnumerator FadeOutRoutine()
-    {
-        var duration = Mathf.Max(fadeOutSeconds, 0.05f);
-        var startVolume = _source != null ? _source.volume : 0f;
-        var elapsed = 0f;
-
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            if (_source != null)
-                _source.volume = Mathf.Lerp(startVolume, 0f, elapsed / duration);
-            yield return null;
-        }
-
-        if (_source != null)
+        if (!_source.isPlaying)
         {
             _source.volume = 0f;
+            _source.Play();
             _source.Stop();
         }
-
-        _started = false;
-        _fadeRoutine = null;
     }
 
-    IEnumerator FadeInRoutine()
+    void FadeToVolume(float targetVolume, float duration, bool stopWhenDone = false)
     {
-        var duration = Mathf.Max(fadeInSeconds, 0.05f);
+        if (_fadeRoutine != null)
+            StopCoroutine(_fadeRoutine);
+
+        _fadeRoutine = StartCoroutine(FadeToVolumeRoutine(targetVolume, duration, stopWhenDone));
+    }
+
+    IEnumerator FadeToVolumeRoutine(float targetVolume, float duration, bool stopWhenDone)
+    {
+        if (_source == null)
+        {
+            _fadeRoutine = null;
+            yield break;
+        }
+
+        var startVolume = _source.volume;
         var elapsed = 0f;
+        duration = Mathf.Max(duration, 0.05f);
+
         while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
             if (_source != null)
-                _source.volume = Mathf.Lerp(0f, volume, elapsed / duration);
+                _source.volume = Mathf.Lerp(startVolume, targetVolume, elapsed / duration);
             yield return null;
         }
 
         if (_source != null)
-            _source.volume = volume;
+            _source.volume = targetVolume;
+
+        if (stopWhenDone && _source != null)
+        {
+            _source.Stop();
+            _started = false;
+        }
 
         _fadeRoutine = null;
     }

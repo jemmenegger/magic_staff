@@ -56,6 +56,7 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float maxSpiralOuterRadius = 0.5f;
 
     [SerializeField] float recognizeCooldown = 1.5f;
+    [SerializeField] float shapeCheckInterval = 0.12f;
 
     [Header("Draw slow motion")]
     [Tooltip("Enemy walk + leg animation scale while the draw window is open.")]
@@ -85,11 +86,9 @@ public class StaffSpellDrawer : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip drawingLoopClip;
-    [SerializeField] AudioClip successClip;
     [SerializeField] AudioClip cancelClip;
     [SerializeField] float drawingVolume = 0.15f;
-    [SerializeField] float successVolume = 0.3f;
-    [SerializeField] float cancelVolume = 0.85f;
+    [SerializeField] float cancelVolume = 1f;
     [SerializeField] float drawingFadeSeconds = 0.35f;
 
     readonly List<TrailPoint> _points = new();
@@ -112,6 +111,7 @@ public class StaffSpellDrawer : MonoBehaviour
     bool _trailWarmedUp;
     TrailDrawState _appliedGradientState = (TrailDrawState)(-1);
     Coroutine _armRoutine;
+    float _nextShapeCheckTime;
     string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
@@ -148,11 +148,43 @@ public class StaffSpellDrawer : MonoBehaviour
 
         crystalSpell ??= GetComponent<StaffCrystalSpell>();
         markerProjectile ??= GetComponent<StaffMarkerProjectile>();
+        ResolveCooldownReferences();
 
         BuildVisuals();
         CacheLineGradients();
         WarmupDrawingSystems();
         SetEmitting(false);
+    }
+
+    void ResolveCooldownReferences()
+    {
+        if (eclipseCooldown != null && astralCooldown != null)
+            return;
+
+        foreach (var cooldown in GetComponents<StaffGloveGemCooldown>())
+        {
+            if (eclipseCooldown == null && SpellLabelMatches(cooldown.SpellLabel, "eclipse"))
+                eclipseCooldown = cooldown;
+            else if (astralCooldown == null && SpellLabelMatches(cooldown.SpellLabel, "astral"))
+                astralCooldown = cooldown;
+        }
+
+        if (eclipseCooldown != null && astralCooldown != null)
+            return;
+
+        foreach (var cooldown in GetComponents<StaffGloveGemCooldown>())
+        {
+            if (eclipseCooldown == null && cooldown.Hand == OVRPlugin.Hand.HandRight)
+                eclipseCooldown = cooldown;
+            else if (astralCooldown == null && cooldown.Hand == OVRPlugin.Hand.HandLeft)
+                astralCooldown = cooldown;
+        }
+    }
+
+    static bool SpellLabelMatches(string label, string token)
+    {
+        return !string.IsNullOrWhiteSpace(label)
+            && label.IndexOf(token, System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     public void ArmDrawing(float seconds)
@@ -230,7 +262,8 @@ public class StaffSpellDrawer : MonoBehaviour
             }
 
             var hadQueuedEnhancement = _queuedEnhancement != QueuedEnhancement.None;
-            if (hadQueuedEnhancement)
+            var hadActiveDrawSession = _trailSessionActive || _emitting;
+            if (hadQueuedEnhancement || hadActiveDrawSession)
             {
                 CancelFailedSummon("Draw window ended");
             }
@@ -251,8 +284,15 @@ public class StaffSpellDrawer : MonoBehaviour
 
         RecordPoint(penTip.position);
         CullOldPoints();
-        UpdateTrailDrawState();
-        TryRecognizeShape();
+
+        if ((Time.frameCount & 1) == 0)
+            UpdateTrailDrawState();
+
+        if (Time.time >= _nextShapeCheckTime)
+        {
+            _nextShapeCheckTime = Time.time + shapeCheckInterval;
+            TryRecognizeShape();
+        }
     }
 
     void FillDetectScratch()
@@ -308,17 +348,17 @@ public class StaffSpellDrawer : MonoBehaviour
         return state switch
         {
             TrailDrawState.InfinityEclipse => (
-                new Color(0.82f, 0.14f, 0.12f, alpha),
-                new Color(0.55f, 0.05f, 0.05f, alpha),
-                new Color(3.6f, 0.55f, 0.45f, 1f)),
-            TrailDrawState.SpiralAstral => (
                 new Color(0.12f, 0.28f, 0.95f, alpha),
                 new Color(0.05f, 0.12f, 0.72f, alpha),
                 new Color(0.7f, 1.5f, 4.8f, 1f)),
+            TrailDrawState.SpiralAstral => (
+                new Color(0.82f, 0.14f, 0.12f, alpha),
+                new Color(0.55f, 0.05f, 0.05f, alpha),
+                new Color(3.6f, 0.55f, 0.45f, 1f)),
             TrailDrawState.Infinity => (
-                new Color(1f, 0.72f, 0.68f, alpha),
-                new Color(0.92f, 0.45f, 0.42f, alpha),
-                new Color(2.8f, 1.7f, 1.6f, 1f)),
+                new Color(0.12f, 0.28f, 0.95f, alpha),
+                new Color(0.05f, 0.12f, 0.72f, alpha),
+                new Color(0.7f, 1.5f, 4.8f, 1f)),
             TrailDrawState.Spiral => (
                 new Color(0.62f, 0.82f, 1f, alpha),
                 new Color(0.38f, 0.58f, 0.95f, alpha),
@@ -385,7 +425,6 @@ public class StaffSpellDrawer : MonoBehaviour
             return;
         }
 
-        PlaySuccessSound();
         StopDrawingLoop();
         CompleteSummon(kind.Value);
         _points.Clear();
@@ -405,7 +444,8 @@ public class StaffSpellDrawer : MonoBehaviour
     void CancelFailedSummon(string reason)
     {
         PlayCancelSound();
-        StopDrawingLoop();
+        if (_drawingLoopActive)
+            StopDrawingLoop();
         crystalSpell?.NotifySpellCancelled();
         _points.Clear();
         EndTrailSession();
@@ -495,7 +535,6 @@ public class StaffSpellDrawer : MonoBehaviour
     void PreloadDrawingClips()
     {
         PreloadClip(drawingLoopClip);
-        PreloadClip(successClip);
         PreloadClip(cancelClip);
     }
 
@@ -796,22 +835,25 @@ public class StaffSpellDrawer : MonoBehaviour
         _drawingFadeRoutine = StartCoroutine(FadeDrawingLoop(0f, stopSource: true));
     }
 
-    void PlaySuccessSound()
-    {
-        if (successClip == null)
-            return;
-
-        EnsureDrawingAudio();
-        _drawingAudio.PlayOneShot(successClip, successVolume);
-    }
-
     void PlayCancelSound()
     {
         if (cancelClip == null)
             return;
 
-        EnsureDrawingAudio();
-        _drawingAudio.PlayOneShot(cancelClip, cancelVolume);
+        PreloadClip(cancelClip);
+        StopDrawingLoop();
+
+        var position = penTip != null ? penTip.position : transform.position;
+        StaffSpatialSfxPool.TryPlay(
+            cancelClip,
+            position,
+            cancelVolume,
+            0.4f,
+            16f,
+            new Vector2(0.98f, 1.02f),
+            StaffSpatialSfxPool.Category.General,
+            spatialize: true,
+            spread: 22f);
     }
 
     IEnumerator FadeDrawingLoop(float targetVolume, bool stopSource = false)

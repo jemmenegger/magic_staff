@@ -2,11 +2,11 @@ Shader "MagicStaff/EclipseLightningStrike"
 {
     Properties
     {
-        [HDR] _BaseColor ("Color", Color) = (2.5, 3.8, 6.5, 1)
-        _ScrollSpeed ("Scroll Speed", Float) = 14
-        _NoiseScale ("Noise Scale", Float) = 18
-        _EdgeSoftness ("Edge Softness", Range(0.05, 1)) = 0.35
-        _Intensity ("Intensity", Range(0.5, 4)) = 2.2
+        [HDR] _BaseColor ("Color", Color) = (4, 6, 10, 1)
+        _ScrollSpeed ("Scroll Speed", Float) = 18
+        _NoiseScale ("Noise Scale", Float) = 22
+        _EdgeSoftness ("Edge Softness", Range(0.02, 1)) = 0.12
+        _Intensity ("Intensity", Range(0.5, 12)) = 5.5
     }
 
     SubShader
@@ -23,7 +23,7 @@ Shader "MagicStaff/EclipseLightningStrike"
             Name "Forward"
             Tags { "LightMode" = "UniversalForward" }
 
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend One One
             ZWrite Off
             Cull Off
 
@@ -94,14 +94,14 @@ Shader "MagicStaff/EclipseLightningStrike"
                 float across = abs(input.uv.y - 0.5) * 2.0;
 
                 float flicker = ElectricNoise(along, _Time.y);
-                flicker = lerp(0.35, 1.0, flicker);
+                flicker = lerp(0.72, 1.0, flicker);
 
                 float core = 1.0 - smoothstep(0.0, _EdgeSoftness, across);
-                float tipFade = smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.92, 1.0, along));
+                float tipFade = smoothstep(0.0, 0.025, along) * (1.0 - smoothstep(0.975, 1.0, along));
 
                 half3 color = _BaseColor.rgb * _Intensity * flicker * input.color.rgb;
-                half alpha = core * tipFade * flicker * _BaseColor.a * input.color.a;
-                return half4(color, alpha);
+                half weight = core * tipFade * flicker * _BaseColor.a * input.color.a;
+                return half4(color * weight, 1.0);
             }
             ENDHLSL
         }

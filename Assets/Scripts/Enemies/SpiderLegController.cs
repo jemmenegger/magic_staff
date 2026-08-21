@@ -336,40 +336,14 @@ public class SpiderLegController : MonoBehaviour
         if (clip == null)
             return;
 
-        PlaySpatialOneShot(
+        StaffSpatialSfxPool.TryPlay(
             clip,
             worldPosition,
             stepVolume,
             stepMinDistance,
             stepMaxDistance,
-            stepPitchRange);
-    }
-
-    static void PlaySpatialOneShot(
-        AudioClip clip,
-        Vector3 position,
-        float volume,
-        float minDistance,
-        float maxDistance,
-        Vector2 pitchRange)
-    {
-        var go = new GameObject("SpiderFootstepAudio");
-        go.transform.position = position;
-
-        var source = go.AddComponent<AudioSource>();
-        source.clip = clip;
-        source.volume = volume;
-        source.spatialBlend = 1f;
-        source.rolloffMode = AudioRolloffMode.Logarithmic;
-        source.minDistance = minDistance;
-        source.maxDistance = maxDistance;
-        source.dopplerLevel = 0f;
-        source.playOnAwake = false;
-
-        var pitch = SpellDrawSlowMotionAudio.ConfigureSpatialOneShot(go, source, pitchRange);
-        source.Play();
-
-        Destroy(go, SpellDrawSlowMotionAudio.OneShotLifetime(clip, pitch));
+            stepPitchRange,
+            StaffSpatialSfxPool.Category.Footstep);
     }
 
     LegGroupSettings GetGroupSettingsForRow(LegRow row)
@@ -411,6 +385,14 @@ public class SpiderLegController : MonoBehaviour
     {
         for (var i = 0; i < _runtimeLegs.Count; i++)
             _runtimeLegs[i].Initialize();
+    }
+
+    /// <summary>Re-snap planted feet after the body was moved externally (e.g. astral pull).</summary>
+    public void SnapFeetAfterExternalMove()
+    {
+        _lastBodyPosition = transform.position;
+        _hasLastBodyPosition = true;
+        InitializeLegs();
     }
 
     static Transform FindDeepChild(Transform parent, string name)

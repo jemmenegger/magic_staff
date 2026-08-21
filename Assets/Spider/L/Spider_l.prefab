@@ -483,12 +483,10 @@ MonoBehaviour:
   stepMaxDistance: 12
   stepPitchRange: {x: 0.92, y: 1.08}
   drawGizmos: 1
+  gizmoMarkerRadius: 0.08
   homeColor: {r: 0.19999999, g: 0.8888, b: 1, a: 0.9}
   plantedColor: {r: 0.3, g: 1, b: 0.35, a: 0.9}
-  desiredColor: {r: 1, g: 0.85, b: 0.2, a: 0.77254903}
-  landingColor: {r: 0.55, g: 1, b: 0.55, a: 0.9}
   steppingColor: {r: 1, g: 0.45, b: 0.2, a: 0.9}
-  dragColor: {r: 1, g: 0.25, b: 0.25, a: 0.85}
 --- !u!114 &6937336632123713879
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -531,10 +529,10 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.57
-  m_Height: 1.65
+  m_Radius: 0.85
+  m_Height: 2.37
   m_Direction: 2
-  m_Center: {x: 0, y: 0.3, z: -0.27}
+  m_Center: {x: 0, y: 0.2, z: -0.27}
 --- !u!114 &7783411075068011684
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -590,19 +588,26 @@ MonoBehaviour:
   spitOriginLocal: {x: 0, y: 0.1, z: 0.24}
   legSettleSeconds: 0.32
   faceTargetSpeed: 6
+  spitSwayDegrees: 2.4
+  spitSwaySpeed: 1.05
+  spitBobAmount: 0.028
   spitInterval: 2.1
   spitWindUpSeconds: 0.28
-  spitSpeed: 5.2
-  spitRadius: 0.045
+  spitSpeed: 13.5
+  spitRadius: 0.048
   spitMaxRange: 14
   spitLifetime: 1.85
-  arcHeightFactor: 0.2
-  minArcHeight: 0.35
-  spitColor: {r: 0.78, g: 0.5, b: 0.26, a: 0.76}
-  crystalEmissionBoost: 1.48
+  arcHeightFactor: 0.18
+  minArcHeight: 0.32
+  spitColor: {r: 0.78, g: 0.5, b: 0.26, a: 0.85}
+  crystalEmissionBoost: 6.4
   scaleProjectileWithSpider: 1
   smallSpiderScaleThreshold: 0.92
   largeSpiderScaleThreshold: 1.15
+  enableSpitTrail: 1
+  trailLifetime: 0.16
+  trailWidthScale: 1.35
+  trailStartAlpha: 0.78
   spitClips:
   - {fileID: 8300000, guid: d07fa4da5e6473d4b8caf392ed9d30f1, type: 3}
   - {fileID: 8300000, guid: 12f1dd4ac79f7ab4fb05666b33040123, type: 3}
@@ -618,11 +623,11 @@ MonoBehaviour:
   - {fileID: 8300000, guid: b46c3296786968d428e7c9b2a017725d, type: 3}
   - {fileID: 8300000, guid: ff36e6094c840184485b583113363e67, type: 3}
   - {fileID: 8300000, guid: 6089a4dc368e3a14c84ff7ba42b9b7cf, type: 3}
-  impactVolume: 0.78
+  impactVolume: 0.95
   impactMinDistance: 1.2
   impactMaxDistance: 48
   impactFarBoost: 1.55
-  playerImpactMix: 0.42
+  playerImpactMix: 0.48
   impactPitchRange: {x: 0.94, y: 1.06}
 --- !u!114 &7783411075068011685
 MonoBehaviour:

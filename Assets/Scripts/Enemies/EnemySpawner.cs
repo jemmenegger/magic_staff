@@ -7,6 +7,7 @@ using UnityEngine.Serialization;
 /// <summary>Spawns enemies on the shared global wave timeline driven by WaveDirector.</summary>
 public class EnemySpawner : MonoBehaviour
 {
+    static bool s_firstLiveSpawnDone;
     [Serializable]
     public struct SpawnGroup
     {
@@ -48,13 +49,13 @@ public class EnemySpawner : MonoBehaviour
     [SerializeField] Transform spitTarget;
     [SerializeField] SpiderWalkPath walkPath;
     [SerializeField] bool loopPath = true;
-    [SerializeField] float walkSpeed = 0.8f;
+    [SerializeField] float walkSpeed = 0.66f;
     [Tooltip("When no spit target or goal is set, aim this far past the path end.")]
     [SerializeField] float spitTargetForwardDistance = 5f;
 
     [Header("Waves")]
     [SerializeField] bool useWaves = true;
-    [Tooltip("One entry per global wave. Empty Groups = this spawner does nothing that wave.")]
+    [Tooltip("One entry per global wave (shared timeline). Index 0 = first wave after Begin. Empty Groups = sit out that wave.")]
     [FormerlySerializedAs("waveSlots")]
     [SerializeField] SpawnerWave[] waves =
     {
@@ -78,6 +79,8 @@ public class EnemySpawner : MonoBehaviour
     [SerializeField] SpiderSpawnFx spawnFx;
 
     SpiderGoalLine _goalLine;
+    Vector3 _cachedSpitTarget;
+    bool _hasCachedSpitTarget;
 
     [HideInInspector] [SerializeField] LegacyWaveSlot[] waveSlots;
 
@@ -87,11 +90,23 @@ public class EnemySpawner : MonoBehaviour
 
     public bool UseWaves => useWaves;
     public int WaveSlotCount => waves != null ? waves.Length : 0;
+    public GameObject EnemyPrefab => enemyPrefab;
+
+    public int CountExpectedSpawns(int waveIndex)
+    {
+        if (!TryGetWave(waveIndex, out var wave) || wave.groups == null)
+            return 0;
+
+        var total = 0;
+        for (var i = 0; i < wave.groups.Length; i++)
+            total += Mathf.Max(0, wave.groups[i].count);
+
+        return total;
+    }
 
     void Awake()
     {
-        if (spawnFx == null)
-            spawnFx = SpiderSpawnFx.Instance ?? FindAnyObjectByType<SpiderSpawnFx>();
+        ResolveSpawnFx();
 
         if (!loopPath && walkPath != null)
         {
@@ -109,10 +124,60 @@ public class EnemySpawner : MonoBehaviour
         if (useWaves)
         {
             WaveDirector.Instance?.Register(this);
+            PrewarmForSpawn();
             return;
         }
 
         _timer = interval;
+    }
+
+    public void PrewarmForSpawn()
+    {
+        if (walkPath != null)
+            walkPath.RebuildSamples();
+
+        _cachedSpitTarget = ResolveSpitTargetPointUncached();
+        _hasCachedSpitTarget = true;
+    }
+
+    /// <summary>Runs the same component setup as a real spawn off-screen so the first live spawn does not hitch.</summary>
+    public void PrewarmSpawnPath(Vector3 hiddenPosition)
+    {
+        if (enemyPrefab == null || (walkPath == null && goal == null))
+            return;
+
+        PrewarmForSpawn();
+        var enemy = CreateConfiguredEnemy(hiddenPosition, Quaternion.identity, playFeedback: false);
+        if (enemy != null)
+            Destroy(enemy);
+    }
+
+    public void GetSpawnPose(out Vector3 position, out Quaternion rotation)
+    {
+        var point = spawnPoint != null ? spawnPoint : transform;
+        position = point.position;
+        rotation = point.rotation;
+    }
+
+    /// <summary>Spawns at the real spawn point and keeps the spider alive for leg/GPU warm-up frames.</summary>
+    public GameObject PrewarmLiveAtSpawnPoint()
+    {
+        if (enemyPrefab == null || (walkPath == null && goal == null))
+            return null;
+
+        PrewarmForSpawn();
+        GetSpawnPose(out var position, out var rotation);
+        return CreateConfiguredEnemy(position, rotation, playFeedback: false);
+    }
+
+    public static void ResetFirstSpawnGateForPrewarm()
+    {
+        s_firstLiveSpawnDone = true;
+    }
+
+    public static void ArmFirstSpawnGate()
+    {
+        s_firstLiveSpawnDone = false;
     }
 
     void OnDisable()
@@ -176,7 +241,15 @@ public class EnemySpawner : MonoBehaviour
 
             for (var i = 0; i < group.count; i++)
             {
-                if (SpawnTracked(waveIndex) && delayBetweenSpawns > 0f && i < group.count - 1)
+                if (!s_firstLiveSpawnDone)
+                {
+                    yield return null;
+                    s_firstLiveSpawnDone = true;
+                }
+
+                SpawnTracked(waveIndex);
+
+                if (delayBetweenSpawns > 0f && i < group.count - 1)
                     yield return new WaitForSeconds(delayBetweenSpawns);
             }
 
@@ -274,7 +347,7 @@ public class EnemySpawner : MonoBehaviour
             return;
 
         if (!_waveAliveCounts.ContainsKey(waveIndex))
-            return;
+            _waveAliveCounts[waveIndex] = 0;
 
         _waveAliveCounts[waveIndex] = Mathf.Max(0, GetWaveAliveCount(waveIndex) - 1);
     }
@@ -291,7 +364,12 @@ public class EnemySpawner : MonoBehaviour
             return null;
 
         var point = spawnPoint != null ? spawnPoint : transform;
-        var enemy = Instantiate(enemyPrefab, point.position, point.rotation);
+        return CreateConfiguredEnemy(point.position, point.rotation, playFeedback: true);
+    }
+
+    GameObject CreateConfiguredEnemy(Vector3 position, Quaternion rotation, bool playFeedback)
+    {
+        var enemy = Instantiate(enemyPrefab, position, rotation);
 
         WalkAlongPath walk = null;
         WalkToTarget straightWalk = null;
@@ -312,22 +390,41 @@ public class EnemySpawner : MonoBehaviour
         }
 
         ConfigureGoalSpit(enemy, walk, straightWalk);
-        PlaySpawnFeedback(enemy, point.position);
+
+        if (playFeedback)
+            PlaySpawnFeedback(enemy, position);
+
         return enemy;
     }
 
     void PlaySpawnFeedback(GameObject enemy, Vector3 spawnPosition)
     {
-        if (enemy.GetComponent<SpiderEnemy>() == null)
-            return;
+        StartCoroutine(PlaySpawnFeedbackDeferred(enemy, spawnPosition));
+    }
 
-        var fx = spawnFx != null ? spawnFx : SpiderSpawnFx.Instance;
+    IEnumerator PlaySpawnFeedbackDeferred(GameObject enemy, Vector3 spawnPosition)
+    {
+        yield return null;
+
+        var fx = ResolveSpawnFx();
         if (fx == null)
-            return;
+            fx = FindAnyObjectByType<SpiderSpawnFx>();
 
-        var scale = enemy.transform.lossyScale;
+        if (fx == null)
+            yield break;
+
+        var scale = enemy != null ? enemy.transform.lossyScale : Vector3.one;
         var enemyScale = Mathf.Max(scale.x, scale.y, scale.z, 0.5f);
         fx.Play(spawnPosition, enemyScale);
+    }
+
+    SpiderSpawnFx ResolveSpawnFx()
+    {
+        if (spawnFx != null)
+            return spawnFx;
+
+        spawnFx = SpiderSpawnFx.Instance ?? FindAnyObjectByType<SpiderSpawnFx>();
+        return spawnFx;
     }
 
     void ConfigureGoalSpit(GameObject enemy, WalkAlongPath walk, WalkToTarget straightWalk)
@@ -343,6 +440,14 @@ public class EnemySpawner : MonoBehaviour
     }
 
     Vector3 ResolveSpitTargetPoint()
+    {
+        if (_hasCachedSpitTarget)
+            return _cachedSpitTarget;
+
+        return ResolveSpitTargetPointUncached();
+    }
+
+    Vector3 ResolveSpitTargetPointUncached()
     {
         if (spitTarget != null)
             return spitTarget.position;
