@@ -73,7 +73,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
     [SerializeField] AudioClip[] strikeClips;
     [Tooltip("Optional extra crack on ground impact (usually leave silent — strike plays when the bolt appears).")]
     [SerializeField] AudioClip[] impactClips;
-    [SerializeField] float strikeVolume = 0.42f;
+    [SerializeField] float strikeVolume = 0.3f;
     [SerializeField] float impactVolume = 0.55f;
     [Tooltip("When on, strike/impact play as 2D global audio instead of at the hit point.")]
     [SerializeField] bool useGlobalStrikeAudio = true;

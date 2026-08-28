@@ -21,13 +21,11 @@ public class StaffInputDebug : MonoBehaviour
 
     const string GuideHeader =
         "<b>SPELL FLOW</b>\n" +
-        "1. Say <b>Unveil</b> → draw window (crystal stays dim)\n" +
-        "2. Draw <b>∞</b> (ends must meet) or <b>spiral</b> (open, ~3 turns inward)\n" +
-        "3. While drawing:\n" +
-        "   • ∞ + <b>eclipse of the seven skies</b> (10s cd, right blue gem)\n" +
-        "   • spiral + <b>astro/astral implosion</b> (10s cd, left ruby gem)\n" +
-        "4. Finish shape → crystal glow + projectile\n" +
-        "   Ding + enhanced marker if phrase was queued\n\n" +
+        "1. Say <b>Unveil</b> (or say the spell name — opens draw window)\n" +
+        "2. Match <b>shape + spell name</b> within ~10s — either order:\n" +
+        "   • Draw <b>∞</b> + say <b>eclipse</b> (right blue gem)\n" +
+        "   • Draw <b>spiral</b> + say <b>astral</b> or <b>astro</b> (left ruby gem)\n" +
+        "3. Finish both → crystal glow + projectile\n\n" +
         "<b>CONTROLLERS</b>\n" +
         "Left X → Unveil  |  Left Y → Astral  |  Right Y → Eclipse\n" +
         "Poke forward-back → lightning beam\n\n" +

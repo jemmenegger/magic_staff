@@ -121,7 +121,7 @@ public class StaffCrystalSpell : MonoBehaviour
 
     [Header("Completion feedback (stage 3 only)")]
     [SerializeField] AudioClip dingClip;
-    [SerializeField] float dingVolume = 0.75f;
+    [SerializeField] float dingVolume = 0.5f;
     [Tooltip("Burst sphere alpha at peak; RGB comes from the active spell emission.")]
     [SerializeField] Color burstColor = new(1f, 1f, 1f, 0.45f);
     [SerializeField] float burstStartScale = 0.04f;

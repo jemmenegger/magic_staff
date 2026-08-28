@@ -84,6 +84,17 @@ public class StaffSpellDrawer : MonoBehaviour
         SpiralAstral
     }
 
+    enum PendingShape
+    {
+        None,
+        Infinity,
+        Spiral
+    }
+
+    [Header("Spell pairing")]
+    [Tooltip("After shape OR spell name, time allowed to complete the other criterion.")]
+    [SerializeField] float comboWindowSeconds = 10f;
+
     [Header("Audio")]
     [SerializeField] AudioClip drawingLoopClip;
     [SerializeField] AudioClip cancelClip;
@@ -102,6 +113,10 @@ public class StaffSpellDrawer : MonoBehaviour
     Coroutine _drawingFadeRoutine;
     float _lastRecognizeTime = -999f;
     float _armedUntil;
+    float _eclipseVoiceUntil;
+    float _astralVoiceUntil;
+    float _pendingShapeUntil;
+    PendingShape _pendingShape;
     QueuedEnhancement _queuedEnhancement;
     TrailDrawState _trailDrawState = TrailDrawState.Default;
     bool _drawingLoopActive;
@@ -115,19 +130,27 @@ public class StaffSpellDrawer : MonoBehaviour
     string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
-    public bool IsEclipseQueued => _queuedEnhancement == QueuedEnhancement.Eclipse;
-    public bool IsAstralQueued => _queuedEnhancement == QueuedEnhancement.Astral;
-    public bool IsEnhanced => _queuedEnhancement != QueuedEnhancement.None;
+    public bool IsEclipseQueued => _queuedEnhancement == QueuedEnhancement.Eclipse || IsEclipseVoiceActive();
+    public bool IsAstralQueued => _queuedEnhancement == QueuedEnhancement.Astral || IsAstralVoiceActive();
+    public bool IsEnhanced => IsEclipseQueued || IsAstralQueued;
+    public bool AcceptsSpellVoice =>
+        IsDrawingArmed || IsEclipseVoiceActive() || IsAstralVoiceActive() || IsPendingShapeActive();
 
     public string DiagnosticLines
     {
         get
         {
-            if (requireVoiceArm && !IsDrawingArmed)
+            if (requireVoiceArm && !IsComboActive())
                 return $"Spell: {_status}";
 
-            var remaining = requireVoiceArm ? Mathf.Max(0f, _armedUntil - Time.time) : 0f;
+            var remaining = requireVoiceArm ? Mathf.Max(0f, GetComboDeadline() - Time.time) : 0f;
             var timer = requireVoiceArm ? $" ({remaining:F1}s)" : "";
+            var pending = _pendingShape switch
+            {
+                PendingShape.Infinity => " + ∞ waiting for voice",
+                PendingShape.Spiral => " + spiral waiting for voice",
+                _ => ""
+            };
             var enhance = _queuedEnhancement switch
             {
                 QueuedEnhancement.Eclipse => " + eclipse queued",
@@ -137,8 +160,32 @@ public class StaffSpellDrawer : MonoBehaviour
             var eclipse = eclipseCooldown != null ? $"\n{eclipseCooldown.DiagnosticLines}" : "";
             var astral = astralCooldown != null ? $"\n{astralCooldown.DiagnosticLines}" : "";
             var crystal = crystalSpell != null ? $"\n{crystalSpell.DiagnosticLines}" : "";
-            return $"Spell: {_status}{timer}{enhance}\nTrail pts: {_points.Count}{eclipse}{astral}{crystal}";
+            return $"Spell: {_status}{timer}{pending}{enhance}\nTrail pts: {_points.Count}{eclipse}{astral}{crystal}";
         }
+    }
+
+    bool IsEclipseVoiceActive() => Time.time < _eclipseVoiceUntil;
+    bool IsAstralVoiceActive() => Time.time < _astralVoiceUntil;
+    bool IsPendingShapeActive() => _pendingShape != PendingShape.None && Time.time < _pendingShapeUntil;
+    bool IsComboActive() =>
+        IsDrawingArmed || IsPendingShapeActive() || IsEclipseVoiceActive() || IsAstralVoiceActive();
+
+    float GetComboDeadline() =>
+        Mathf.Max(_armedUntil, _pendingShapeUntil, _eclipseVoiceUntil, _astralVoiceUntil);
+
+    void SyncArmedToCombo()
+    {
+        if (!requireVoiceArm)
+            return;
+
+        if (IsEclipseVoiceActive())
+            _armedUntil = Mathf.Max(_armedUntil, _eclipseVoiceUntil);
+
+        if (IsAstralVoiceActive())
+            _armedUntil = Mathf.Max(_armedUntil, _astralVoiceUntil);
+
+        if (IsPendingShapeActive())
+            _armedUntil = Mathf.Max(_armedUntil, _pendingShapeUntil);
     }
 
     void Awake()
@@ -189,9 +236,8 @@ public class StaffSpellDrawer : MonoBehaviour
 
     public void ArmDrawing(float seconds)
     {
+        ClearComboState();
         _armedUntil = Time.time + seconds;
-        _queuedEnhancement = QueuedEnhancement.None;
-        _trailDrawState = TrailDrawState.Default;
         _status = "Draw ∞ or spiral!";
         _points.Clear();
 
@@ -200,6 +246,54 @@ public class StaffSpellDrawer : MonoBehaviour
 
         _armRoutine = StartCoroutine(ArmDrawingRoutine());
     }
+
+    public void ExtendComboWindow(float seconds)
+    {
+        var until = Time.time + seconds;
+        _armedUntil = Mathf.Max(_armedUntil, until);
+    }
+
+    public void NotifyEclipseVoice()
+    {
+        if (eclipseCooldown != null && !eclipseCooldown.IsReady)
+            return;
+
+        ExtendComboWindow(comboWindowSeconds);
+        _eclipseVoiceUntil = Time.time + comboWindowSeconds;
+        _astralVoiceUntil = 0f;
+        _queuedEnhancement = QueuedEnhancement.Eclipse;
+        _trailDrawState = TrailDrawState.InfinityEclipse;
+        _status = IsPendingShapeActive() && _pendingShape == PendingShape.Infinity
+            ? "Eclipse heard!"
+            : "Eclipse heard — draw ∞!";
+        crystalSpell?.NotifyEclipseQueued();
+        eclipseCooldown?.NotifySpellQueued();
+        ApplyTrailHintTint();
+        TryCompleteCombo();
+    }
+
+    public void NotifyAstralVoice()
+    {
+        if (astralCooldown != null && !astralCooldown.IsReady)
+            return;
+
+        ExtendComboWindow(comboWindowSeconds);
+        _astralVoiceUntil = Time.time + comboWindowSeconds;
+        _eclipseVoiceUntil = 0f;
+        _queuedEnhancement = QueuedEnhancement.Astral;
+        _trailDrawState = TrailDrawState.SpiralAstral;
+        _status = IsPendingShapeActive() && _pendingShape == PendingShape.Spiral
+            ? "Astral heard!"
+            : "Astral heard — draw spiral!";
+        crystalSpell?.NotifyAstralQueued();
+        astralCooldown?.NotifySpellQueued();
+        ApplyTrailHintTint();
+        TryCompleteCombo();
+    }
+
+    public void SetEclipseQueued() => NotifyEclipseVoice();
+
+    public void SetAstralQueued() => NotifyAstralVoice();
 
     IEnumerator ArmDrawingRoutine()
     {
@@ -216,42 +310,13 @@ public class StaffSpellDrawer : MonoBehaviour
         yield break;
     }
 
-    public void SetEclipseQueued()
-    {
-        if (!IsDrawingArmed)
-            return;
-
-        if (eclipseCooldown != null && !eclipseCooldown.IsReady)
-            return;
-
-        _queuedEnhancement = QueuedEnhancement.Eclipse;
-        _trailDrawState = TrailDrawState.InfinityEclipse;
-        _status = "Eclipse heard — finish ∞!";
-        crystalSpell?.NotifyEclipseQueued();
-        eclipseCooldown?.NotifySpellQueued();
-        ApplyTrailHintTint();
-    }
-
-    public void SetAstralQueued()
-    {
-        if (!IsDrawingArmed)
-            return;
-
-        if (astralCooldown != null && !astralCooldown.IsReady)
-            return;
-
-        _queuedEnhancement = QueuedEnhancement.Astral;
-        _trailDrawState = TrailDrawState.SpiralAstral;
-        _status = "Astral heard — finish spiral!";
-        crystalSpell?.NotifyAstralQueued();
-        astralCooldown?.NotifySpellQueued();
-        ApplyTrailHintTint();
-    }
-
     void LateUpdate()
     {
         if (penTip == null)
             return;
+
+        UpdateComboTimeouts();
+        SyncArmedToCombo();
 
         if (requireVoiceArm && !IsDrawingArmed)
         {
@@ -261,26 +326,29 @@ public class StaffSpellDrawer : MonoBehaviour
                 _armRoutine = null;
             }
 
-            var hadQueuedEnhancement = _queuedEnhancement != QueuedEnhancement.None;
-            var hadActiveDrawSession = _trailSessionActive || _emitting;
-            if (hadQueuedEnhancement || hadActiveDrawSession)
+            if (IsComboActive())
             {
-                CancelFailedSummon("Draw window ended");
-            }
-            else
-            {
-                StopDrawingLoop();
-                _status = "Say \"Unveil\"";
                 if (_trailSessionActive || _emitting)
                     EndTrailSession();
-                else
-                    SetEmitting(false);
-                crystalSpell?.NotifyDrawingDisarmed();
-                SpellDrawSlowMotion.SetActive(false);
+
+                SetEmitting(false);
+                StopDrawingLoop();
+                return;
             }
 
+            StopDrawingLoop();
+            _status = "Say \"Unveil\"";
+            if (_trailSessionActive || _emitting)
+                EndTrailSession();
+            else
+                SetEmitting(false);
+            crystalSpell?.NotifyDrawingDisarmed();
+            SpellDrawSlowMotion.SetActive(false);
             return;
         }
+
+        if (!IsDrawingArmed)
+            return;
 
         RecordPoint(penTip.position);
         CullOldPoints();
@@ -413,32 +481,126 @@ public class StaffSpellDrawer : MonoBehaviour
             return;
         }
 
-        StaffSummonKind? kind = null;
-        if (infinityOk && _queuedEnhancement == QueuedEnhancement.Eclipse)
-            kind = StaffSummonKind.InfinityEclipse;
-        else if (spiralOk && _queuedEnhancement == QueuedEnhancement.Astral)
-            kind = StaffSummonKind.SpiralAstral;
-
-        if (kind == null)
+        if (infinityOk)
         {
-            CancelFailedSummon(infinityOk ? "∞ without eclipse phrase" : "Spiral without astral phrase");
+            if (IsAstralVoiceActive())
+            {
+                CancelFailedSummon("Wrong phrase for ∞");
+                return;
+            }
+
+            if (IsEclipseVoiceActive())
+            {
+                FinishCombo(StaffSummonKind.InfinityEclipse);
+                return;
+            }
+
+            RegisterPendingShape(PendingShape.Infinity);
             return;
         }
 
+        if (spiralOk)
+        {
+            if (IsEclipseVoiceActive())
+            {
+                CancelFailedSummon("Wrong phrase for spiral");
+                return;
+            }
+
+            if (IsAstralVoiceActive())
+            {
+                FinishCombo(StaffSummonKind.SpiralAstral);
+                return;
+            }
+
+            RegisterPendingShape(PendingShape.Spiral);
+        }
+    }
+
+    void RegisterPendingShape(PendingShape shape)
+    {
+        _pendingShape = shape;
+        _pendingShapeUntil = Time.time + comboWindowSeconds;
+        ExtendComboWindow(comboWindowSeconds);
         StopDrawingLoop();
-        CompleteSummon(kind.Value);
         _points.Clear();
         EndTrailSession();
         _lastRecognizeTime = Time.time;
-        _status = kind.Value switch
+        _status = shape switch
+        {
+            PendingShape.Infinity => "∞ ready — say \"eclipse\"!",
+            PendingShape.Spiral => "Spiral ready — say \"astral\" or \"astro\"!",
+            _ => "Say spell name!"
+        };
+    }
+
+    void TryCompleteCombo()
+    {
+        if (_pendingShape == PendingShape.Infinity && IsEclipseVoiceActive())
+            FinishCombo(StaffSummonKind.InfinityEclipse);
+        else if (_pendingShape == PendingShape.Spiral && IsAstralVoiceActive())
+            FinishCombo(StaffSummonKind.SpiralAstral);
+    }
+
+    void FinishCombo(StaffSummonKind kind)
+    {
+        StopDrawingLoop();
+        CompleteSummon(kind);
+        _lastRecognizeTime = Time.time;
+        _status = kind switch
         {
             StaffSummonKind.InfinityEclipse => "Eclipse cast!",
             StaffSummonKind.SpiralAstral => "Astral cast!",
             _ => "Spell cast!"
         };
-        _armedUntil = 0f;
-        _queuedEnhancement = QueuedEnhancement.None;
+        ClearComboState();
         SpellDrawSlowMotion.SetActive(false);
+    }
+
+    void UpdateComboTimeouts()
+    {
+        if (_pendingShape != PendingShape.None && Time.time >= _pendingShapeUntil)
+        {
+            CancelFailedSummon("Timed out — say the spell name");
+            return;
+        }
+
+        if (!IsComboActive())
+            return;
+
+        if (_queuedEnhancement == QueuedEnhancement.Eclipse && !IsEclipseVoiceActive() && _pendingShape != PendingShape.Infinity)
+            _queuedEnhancement = QueuedEnhancement.None;
+
+        if (_queuedEnhancement == QueuedEnhancement.Astral && !IsAstralVoiceActive() && _pendingShape != PendingShape.Spiral)
+            _queuedEnhancement = QueuedEnhancement.None;
+
+        if (_queuedEnhancement == QueuedEnhancement.None
+            && !IsPendingShapeActive()
+            && !IsDrawingArmed
+            && (_eclipseVoiceUntil > 0f || _astralVoiceUntil > 0f)
+            && !IsEclipseVoiceActive()
+            && !IsAstralVoiceActive())
+        {
+            _trailDrawState = TrailDrawState.Default;
+            crystalSpell?.NotifyDrawingDisarmed();
+        }
+    }
+
+    void ClearComboState()
+    {
+        _queuedEnhancement = QueuedEnhancement.None;
+        _pendingShape = PendingShape.None;
+        _pendingShapeUntil = 0f;
+        _eclipseVoiceUntil = 0f;
+        _astralVoiceUntil = 0f;
+        _armedUntil = 0f;
+        _trailDrawState = TrailDrawState.Default;
+        _points.Clear();
+        if (_trailSessionActive || _emitting)
+            EndTrailSession();
+        else
+            SetEmitting(false);
+        ApplyTrailSessionLook(_trailDrawState);
     }
 
     void CancelFailedSummon(string reason)
@@ -447,14 +609,9 @@ public class StaffSpellDrawer : MonoBehaviour
         if (_drawingLoopActive)
             StopDrawingLoop();
         crystalSpell?.NotifySpellCancelled();
-        _points.Clear();
-        EndTrailSession();
+        ClearComboState();
         _lastRecognizeTime = Time.time;
         _status = "Spell fizzled";
-        _armedUntil = 0f;
-        _queuedEnhancement = QueuedEnhancement.None;
-        _trailDrawState = TrailDrawState.Default;
-        ApplyTrailSessionLook(_trailDrawState);
         SpellDrawSlowMotion.SetActive(false);
 #if UNITY_EDITOR
         Debug.Log($"StaffSpellDrawer: summon cancelled — {reason}", this);

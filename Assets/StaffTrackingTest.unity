@@ -10078,7 +10078,7 @@ MonoBehaviour:
   astralBaseColor: {r: 0.95, g: 0.45, b: 0.18, a: 1}
   astralEmission: {r: 36, g: 6.5, b: 2.2, a: 1}
   dingClip: {fileID: 8300000, guid: 207ee592145fba544815e05656a8c8c8, type: 3}
-  dingVolume: 0.75
+  dingVolume: 0.5
   burstColor: {r: 1, g: 0.78, b: 0.35, a: 0.45}
   burstStartScale: 0.04
   burstEndScale: 0.2
@@ -10273,7 +10273,7 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 4717401c9cf19eb4e9ecc72f89f44020, type: 3}
   - {fileID: 8300000, guid: 6a6729db790cbbd4d966d87b4b948204, type: 3}
   impactClips: []
-  strikeVolume: 0.42
+  strikeVolume: 0.3
   impactVolume: 0.55
   useGlobalStrikeAudio: 1
 --- !u!114 &1629133894

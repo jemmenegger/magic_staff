@@ -11,10 +11,10 @@ using UnityEngine;
 /// <summary>
 /// Voice workflow:
 /// "Begin" starts wave 1 + background music (once).
-/// "Unveil" (or Wit mishears: "available") arms drawing (crystal stays dim).
-/// "eclipse of the seven skies" while drawing an infinity symbol queues eclipse.
-/// "astral implosion" while drawing a spiral queues astral.
-/// Shape completion applies crystal light + ding (enhanced only).
+/// "Unveil" arms drawing (crystal stays dim).
+/// Say "eclipse" (or full phrase) and/or draw ∞ — either order within the combo window.
+/// Say "astral"/"astro" and/or draw spiral — either order within the combo window.
+/// Shape + matching spell name both required, but not at the same time.
 /// </summary>
 public class StaffVoiceSummon : MonoBehaviour
 {
@@ -33,12 +33,12 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] string armIntents = "unveil,invoke,available,unavailable";
     [SerializeField] string armKeywords = "unveil,invoke,available,unavailable";
 
-    [Header("Eclipse of the seven skies (say while drawing ∞)")]
+    [Header("Eclipse (say \"eclipse\" — draw ∞ before or after)")]
     [SerializeField] string eclipseIntents = "eclipse_of_the_seven_skies,eclipse";
     [SerializeField] string eclipseKeywords = "eclipse of the seven skies,eclipse,seven skies";
 
-    [Header("Astral / Astro implosion (say while drawing a spiral)")]
-    [SerializeField] string astralIntents = "astroimplosion,astro_implosion,astral_implosion,astral";
+    [Header("Astral / Astro (say \"astral\" or \"astro\" — draw spiral before or after)")]
+    [SerializeField] string astralIntents = "astroimplosion,astro_implosion,astral_implosion,astral,astro";
     [SerializeField] string astralKeywords = "astro implosion,astroimplosion,astral implosion,astral,astro";
 
     [SerializeField] float drawWindowSeconds = 8f;
@@ -512,10 +512,9 @@ public class StaffVoiceSummon : MonoBehaviour
 
     void TriggerEclipse(string reason)
     {
-        if (spellDrawer == null || !spellDrawer.IsDrawingArmed)
+        if (spellDrawer == null)
         {
-            _status = "Say Unveil first";
-            _lastVoiceAction = "Eclipse blocked (not drawing)";
+            _lastVoiceAction = "No spell drawer";
             return;
         }
 
@@ -530,17 +529,21 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         _lastEclipseTime = Time.time;
 
-        spellDrawer.SetEclipseQueued();
+        if (!spellDrawer.IsDrawingArmed)
+            spellDrawer.ArmDrawing(drawWindowSeconds);
+        else
+            spellDrawer.ExtendComboWindow(drawWindowSeconds);
+
+        spellDrawer.NotifyEclipseVoice();
         _status = "Eclipse queued";
         _lastVoiceAction = $"Eclipse OK ({reason})";
     }
 
     void TriggerAstral(string reason)
     {
-        if (spellDrawer == null || !spellDrawer.IsDrawingArmed)
+        if (spellDrawer == null)
         {
-            _status = "Say Unveil first";
-            _lastVoiceAction = "Astral blocked (not drawing)";
+            _lastVoiceAction = "No spell drawer";
             return;
         }
 
@@ -555,7 +558,12 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         _lastAstralTime = Time.time;
 
-        spellDrawer.SetAstralQueued();
+        if (!spellDrawer.IsDrawingArmed)
+            spellDrawer.ArmDrawing(drawWindowSeconds);
+        else
+            spellDrawer.ExtendComboWindow(drawWindowSeconds);
+
+        spellDrawer.NotifyAstralVoice();
         _status = "Astral queued";
         _lastVoiceAction = $"Astral OK ({reason})";
     }
