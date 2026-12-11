@@ -11,6 +11,9 @@ public class WaveStoryVoiceLines : MonoBehaviour
     [SerializeField] WaveDirector waveDirector;
     [Tooltip("Seconds after level load before voiceline 1 plays.")]
     [SerializeField] float introDelaySeconds = 10f;
+    [Tooltip("Seconds of silence before the next reminder while waiting for begin.")]
+    [SerializeField, Min(0f)] float introReminderDelaySeconds = 7f;
+    [SerializeField] AudioClip[] introReminderClips = System.Array.Empty<AudioClip>();
     [Tooltip("Pause after \"begin\" before voiceline 2.")]
     [SerializeField] float beginDelaySeconds = 4f;
     [Tooltip("Pause after a wave ends before the next story line.")]
@@ -51,8 +54,7 @@ public class WaveStoryVoiceLines : MonoBehaviour
     AudioSource _source;
     AudioReverbFilter _reverbFilter;
     readonly Queue<AudioClip> _queue = new();
-    Coroutine _playRoutine;
-    bool _introQueued;
+    bool _isPlayingQueue;
 
     public AudioSource NarratorSource
     {
@@ -92,10 +94,6 @@ public class WaveStoryVoiceLines : MonoBehaviour
 
     void Start()
     {
-        if (_introQueued)
-            return;
-
-        _introQueued = true;
         StartCoroutine(IntroRoutine());
     }
 
@@ -104,7 +102,32 @@ public class WaveStoryVoiceLines : MonoBehaviour
         if (introDelaySeconds > 0f)
             yield return new WaitForSeconds(introDelaySeconds);
 
+        if (waveDirector.HasBegun)
+            yield break;
+
         EnqueueLine(voiceline1);
+
+        if (introReminderClips.Length == 0)
+            yield break;
+
+        var reminderDelay = new WaitForSeconds(introReminderDelaySeconds);
+        int nextReminder = 0;
+        while (!waveDirector.HasBegun)
+        {
+            while (_isPlayingQueue && !waveDirector.HasBegun)
+                yield return null;
+
+            if (waveDirector.HasBegun)
+                yield break;
+
+            yield return reminderDelay;
+
+            if (waveDirector.HasBegun)
+                yield break;
+
+            EnqueueLine(introReminderClips[nextReminder]);
+            nextReminder = (nextReminder + 1) % introReminderClips.Length;
+        }
     }
 
     void HandleWavesBegun()
@@ -161,12 +184,13 @@ public class WaveStoryVoiceLines : MonoBehaviour
 
         _queue.Enqueue(clip);
 
-        if (_playRoutine == null)
-            _playRoutine = StartCoroutine(PlayQueueRoutine());
+        if (!_isPlayingQueue)
+            StartCoroutine(PlayQueueRoutine());
     }
 
     IEnumerator PlayQueueRoutine()
     {
+        _isPlayingQueue = true;
         EnsureSource();
 
         while (_queue.Count > 0)
@@ -187,7 +211,7 @@ public class WaveStoryVoiceLines : MonoBehaviour
                 yield return new WaitForSeconds(gapBetweenLines);
         }
 
-        _playRoutine = null;
+        _isPlayingQueue = false;
     }
 
     void LateUpdate()

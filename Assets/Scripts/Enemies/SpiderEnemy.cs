@@ -38,12 +38,12 @@ public class SpiderEnemy : MonoBehaviour
     public static IReadOnlyList<SpiderEnemy> AllActive => ActiveSpiders;
 
     bool _dead;
-    int _health;
+    float _health;
     EnemySpawner _spawner;
     int _spawnWaveIndex = -1;
 
     public bool IsDead => _dead;
-    public int CurrentHealth => _health;
+    public int CurrentHealth => Mathf.CeilToInt(_health);
     public int MaxHealth => Mathf.Max(1, maxHealth);
 
     public void BindSpawner(EnemySpawner spawner, int waveIndex = -1)
@@ -79,10 +79,15 @@ public class SpiderEnemy : MonoBehaviour
     /// <summary>Normal staff poke/lightning beam — respects health (big spiders need multiple hits).</summary>
     public void TakeBeamDamage(Vector3 hitPoint)
     {
-        if (_dead)
+        TakeDamage(1f, hitPoint);
+    }
+
+    public void TakeDamage(float damage, Vector3 hitPoint)
+    {
+        if (_dead || damage <= 0f)
             return;
 
-        _health--;
+        _health = Mathf.Max(0f, _health - damage);
         if (_health <= 0)
         {
             DieFromLightning(hitPoint);

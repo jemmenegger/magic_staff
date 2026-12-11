@@ -3,12 +3,16 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Astro Implosion — violet implosion aura pulls nearby spiders inward, holds them, then walks them back to their path.
+/// Pulls nearby spiders inward and damages them over the pull and hold phases.
 /// </summary>
 public class StaffAstralImplosion : MonoBehaviour
 {
+    const float DamageTickInterval = 1f;
+    const float MaxHealthDamagePerTick = 0.334f;
+
     struct PulledSpider
     {
+        public SpiderEnemy Enemy;
         public Transform Transform;
         public WalkAlongPath PathWalk;
         public WalkToTarget TargetWalk;
@@ -32,12 +36,12 @@ public class StaffAstralImplosion : MonoBehaviour
     [SerializeField] float groundOffset = 0.02f;
 
     [Header("Timing")]
-    [SerializeField] float pullDuration = 3.15f;
-    [SerializeField] float holdDuration = 4.65f;
+    [SerializeField] float pullDuration = 1f;
+    [SerializeField] float holdDuration = 5f;
     [SerializeField] int maxConcurrentEffects = 1;
 
     [Header("Motion")]
-    [SerializeField] float pullSpeed = 6.2f;
+    [SerializeField] float pullSpeed = 12f;
     [SerializeField] float holdWobbleRadius = 0.08f;
     [SerializeField] float holdWobbleSpeed = 1.35f;
     [SerializeField] float returnWalkSpeed = 5.4f;
@@ -51,7 +55,7 @@ public class StaffAstralImplosion : MonoBehaviour
     [SerializeField] float auraVisualRadius = 6.8f;
     [SerializeField] float coreVoidRadius = 1.35f;
     [SerializeField] float accretionRingRadius = 4.2f;
-    [SerializeField] float auraLifetime = 7.8f;
+    [SerializeField] float auraLifetime = 6f;
     [SerializeField] Color auraColor = new(0.03f, 0.02f, 0.08f, 0.88f);
     [SerializeField] Color accretionColor = new(3.2f, 0.75f, 0.35f, 1f);
     [SerializeField] float darkLightIntensity = 5.5f;
@@ -60,6 +64,8 @@ public class StaffAstralImplosion : MonoBehaviour
     [SerializeField] float rimLightRange = 14f;
 
     [Header("Audio")]
+    [SerializeField] AudioClip[] damageTickClips = System.Array.Empty<AudioClip>();
+    [SerializeField, Range(0f, 1f)] float damageTickVolume = 0.65f;
     [SerializeField] AudioClip outerSpaceClip;
     [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.55f;
     [SerializeField] float outerSpaceFadeInSeconds = 1.65f;
@@ -73,6 +79,7 @@ public class StaffAstralImplosion : MonoBehaviour
     Material _rimMat;
     Material _voidMat;
     AudioSource _outerSpaceSource;
+    AudioSource _damageTickSource;
     Coroutine _outerSpaceRoutine;
     bool _outerSpaceHoldActive;
     int _activeEffects;
@@ -135,31 +142,40 @@ public class StaffAstralImplosion : MonoBehaviour
 
             auraRoot = CreateAuraVisual(center);
             PlayOuterSpaceAudio();
-            yield return null;
 
             var pulled = GatherSpiders(center);
             SuspendSpiders(pulled);
             AssignHoldPoints(center, pulled);
 
+            var pullTime = Mathf.Max(0f, pullDuration);
+            var duration = pullTime + Mathf.Max(0f, holdDuration);
+            var nextTickTime = DamageTickInterval;
             var elapsed = 0f;
-            while (elapsed < pullDuration)
+            while (elapsed < duration)
             {
-                elapsed += Time.deltaTime;
-                var t = Mathf.SmoothStep(0f, 1f, elapsed / Mathf.Max(pullDuration, 0.01f));
-                UpdatePull(pulled, center, t);
                 yield return null;
+                elapsed = Mathf.Min(elapsed + Time.deltaTime, duration);
+
+                if (elapsed <= pullTime)
+                {
+                    var progress = Mathf.SmoothStep(0f, 1f, elapsed / Mathf.Max(pullTime, 0.01f));
+                    UpdatePull(pulled, center, progress);
+                }
+                else
+                {
+                    UpdateHold(pulled, elapsed - pullTime);
+                }
+
+                while (nextTickTime <= elapsed)
+                {
+                    ApplyDamageTick(center);
+                    nextTickTime += DamageTickInterval;
+                }
             }
 
-            UpdatePull(pulled, center, 1f);
-
-            elapsed = 0f;
-            while (elapsed < holdDuration)
-            {
-                elapsed += Time.deltaTime;
-                UpdateHold(pulled, elapsed);
-                yield return null;
-            }
-
+            Destroy(auraRoot);
+            auraRoot = null;
+            ReleaseOuterSpaceAudio();
             BeginReturnWalk(pulled);
 
             elapsed = 0f;
@@ -171,15 +187,46 @@ public class StaffAstralImplosion : MonoBehaviour
             }
 
             CompleteReturnWalk(pulled);
-
-            if (auraRoot != null)
-                Destroy(auraRoot, auraLifetime);
         }
         finally
         {
+            if (auraRoot != null)
+                Destroy(auraRoot);
+
             ReleaseOuterSpaceAudio();
             _activeEffects--;
         }
+    }
+
+    void ApplyDamageTick(Vector3 center)
+    {
+        var spiders = SpiderEnemy.AllActive;
+        for (int i = 0; i < spiders.Count; i++)
+        {
+            var spider = spiders[i];
+            if (spider == null || spider.IsDead)
+                continue;
+
+            var position = spider.transform.position;
+            if (IsInEffectArea(position, center))
+                spider.TakeDamage(spider.MaxHealth * MaxHealthDamagePerTick, position);
+        }
+
+        if (damageTickClips.Length > 0)
+        {
+            var clip = damageTickClips[Random.Range(0, damageTickClips.Length)];
+            if (clip != null)
+                _damageTickSource.PlayOneShot(clip, damageTickVolume);
+        }
+    }
+
+    bool IsInEffectArea(Vector3 position, Vector3 center)
+    {
+        var offset = position - center;
+        if (useHorizontalRadius)
+            offset.y = 0f;
+
+        return offset.sqrMagnitude <= effectRadius * effectRadius;
     }
 
     Vector3 SnapToGround(Vector3 point)
@@ -195,7 +242,6 @@ public class StaffAstralImplosion : MonoBehaviour
     List<PulledSpider> GatherSpiders(Vector3 center)
     {
         var results = new List<PulledSpider>(8);
-        var radiusSqr = effectRadius * effectRadius;
         var spiders = SpiderEnemy.AllActive;
 
         for (var i = 0; i < spiders.Count; i++)
@@ -204,17 +250,14 @@ public class StaffAstralImplosion : MonoBehaviour
             if (spider == null || spider.IsDead)
                 continue;
 
-            var delta = spider.transform.position - center;
-            if (useHorizontalRadius)
-                delta.y = 0f;
-
-            if (delta.sqrMagnitude > radiusSqr)
+            if (!IsInEffectArea(spider.transform.position, center))
                 continue;
 
             var spiderTransform = spider.transform;
             var pathWalk = spider.GetComponent<WalkAlongPath>();
             results.Add(new PulledSpider
             {
+                Enemy = spider,
                 Transform = spiderTransform,
                 PathWalk = pathWalk,
                 TargetWalk = spider.GetComponent<WalkToTarget>(),
@@ -281,7 +324,7 @@ public class StaffAstralImplosion : MonoBehaviour
         for (var i = 0; i < spiders.Count; i++)
         {
             var entry = spiders[i];
-            if (entry.Transform == null)
+            if (entry.Enemy == null || entry.Enemy.IsDead)
                 continue;
 
             var speed = pullSpeed * Mathf.Lerp(0.55f, 1f, t);
@@ -299,7 +342,7 @@ public class StaffAstralImplosion : MonoBehaviour
         for (var i = 0; i < spiders.Count; i++)
         {
             var entry = spiders[i];
-            if (entry.Transform == null)
+            if (entry.Enemy == null || entry.Enemy.IsDead)
                 continue;
 
             var wobble = new Vector3(
@@ -316,7 +359,7 @@ public class StaffAstralImplosion : MonoBehaviour
         for (var i = 0; i < spiders.Count; i++)
         {
             var entry = spiders[i];
-            if (entry.Transform == null)
+            if (entry.Enemy == null || entry.Enemy.IsDead)
                 continue;
 
             entry.ReturnComplete = false;
@@ -342,7 +385,7 @@ public class StaffAstralImplosion : MonoBehaviour
         for (var i = 0; i < spiders.Count; i++)
         {
             var entry = spiders[i];
-            if (entry.Transform == null || entry.ReturnComplete)
+            if (entry.Enemy == null || entry.Enemy.IsDead || entry.ReturnComplete)
                 continue;
 
             var current = entry.Transform.position;
@@ -377,7 +420,8 @@ public class StaffAstralImplosion : MonoBehaviour
     {
         for (var i = 0; i < spiders.Count; i++)
         {
-            if (spiders[i].Transform != null && !spiders[i].ReturnComplete)
+            var entry = spiders[i];
+            if (entry.Enemy != null && !entry.Enemy.IsDead && !entry.ReturnComplete)
                 return false;
         }
 
@@ -389,7 +433,7 @@ public class StaffAstralImplosion : MonoBehaviour
         for (var i = 0; i < spiders.Count; i++)
         {
             var entry = spiders[i];
-            if (entry.Transform == null)
+            if (entry.Enemy == null || entry.Enemy.IsDead)
                 continue;
 
             var target = entry.PullStartPosition;
@@ -754,6 +798,19 @@ public class StaffAstralImplosion : MonoBehaviour
     {
         if (outerSpaceClip != null && outerSpaceClip.loadState != AudioDataLoadState.Loaded)
             outerSpaceClip.LoadAudioData();
+
+        if (damageTickClips.Length > 0)
+        {
+            _damageTickSource = gameObject.AddComponent<AudioSource>();
+            _damageTickSource.playOnAwake = false;
+            _damageTickSource.spatialBlend = 0f;
+        }
+
+        foreach (var clip in damageTickClips)
+        {
+            if (clip != null && clip.loadState != AudioDataLoadState.Loaded)
+                clip.LoadAudioData();
+        }
     }
 
     void PlayOuterSpaceAudio()
