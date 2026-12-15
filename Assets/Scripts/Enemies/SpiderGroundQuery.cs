@@ -57,6 +57,44 @@ public static class SpiderGroundQuery
             : point;
     }
 
+    public static bool TrySampleTerrainHeight(Vector3 worldPosition, out Vector3 point)
+    {
+        point = default;
+        var terrains = Terrain.activeTerrains;
+        if (terrains == null || terrains.Length == 0)
+            return false;
+
+        Terrain bestTerrain = null;
+        var bestHeight = float.NegativeInfinity;
+
+        for (var i = 0; i < terrains.Length; i++)
+        {
+            var terrain = terrains[i];
+            if (terrain == null || terrain.terrainData == null)
+                continue;
+
+            var terrainPos = terrain.transform.position;
+            var size = terrain.terrainData.size;
+            var localX = worldPosition.x - terrainPos.x;
+            var localZ = worldPosition.z - terrainPos.z;
+            if (localX < 0f || localZ < 0f || localX > size.x || localZ > size.z)
+                continue;
+
+            var height = terrain.SampleHeight(worldPosition) + terrainPos.y;
+            if (bestTerrain == null || height > bestHeight)
+            {
+                bestTerrain = terrain;
+                bestHeight = height;
+            }
+        }
+
+        if (bestTerrain == null)
+            return false;
+
+        point = new Vector3(worldPosition.x, bestHeight, worldPosition.z);
+        return true;
+    }
+
     static bool IsSpiderCollider(Collider collider)
     {
         if (collider == null)

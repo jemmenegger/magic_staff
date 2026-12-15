@@ -7,6 +7,70 @@ public static class StaffQuestVfxUtil
     static Texture2D _softDotTexture;
     static Material _softDotMaterialTemplate;
 
+    public static Color SpectralColor(Color color)
+    {
+        float value = Mathf.Max(color.r, Mathf.Max(color.g, color.b));
+        return new Color(0.18f * value, 0.68f * value, value, color.a * 0.52f);
+    }
+
+    public static void TintSpectral(GameObject root)
+    {
+        var properties = new MaterialPropertyBlock();
+        foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+        {
+            var material = renderer.sharedMaterial;
+            if (material == null)
+                continue;
+            string property = material.HasProperty("_BaseColor") ? "_BaseColor" : "_Color";
+            if (!material.HasProperty(property))
+                continue;
+            renderer.GetPropertyBlock(properties);
+            properties.SetColor(property, SpectralColor(material.GetColor(property)));
+            renderer.SetPropertyBlock(properties);
+            properties.Clear();
+        }
+
+        foreach (var particle in root.GetComponentsInChildren<ParticleSystem>())
+        {
+            var main = particle.main;
+            main.startColor = Neutralize(main.startColor);
+            var lifetime = particle.colorOverLifetime;
+            if (lifetime.enabled)
+                lifetime.color = Neutralize(lifetime.color);
+        }
+
+        foreach (var light in root.GetComponentsInChildren<Light>())
+            light.color = SpectralColor(light.color);
+    }
+
+    static ParticleSystem.MinMaxGradient Neutralize(ParticleSystem.MinMaxGradient colors)
+    {
+        Color Neutral(Color color)
+        {
+            float value = Mathf.Max(color.r, Mathf.Max(color.g, color.b));
+            return new Color(value, value, value, color.a);
+        }
+
+        Gradient Points(Gradient gradient)
+        {
+            var keys = gradient.colorKeys;
+            for (int i = 0; i < keys.Length; i++)
+                keys[i].color = Neutral(keys[i].color);
+            var result = new Gradient { mode = gradient.mode };
+            result.SetKeys(keys, gradient.alphaKeys);
+            return result;
+        }
+
+        return colors.mode switch
+        {
+            ParticleSystemGradientMode.Gradient => new ParticleSystem.MinMaxGradient(Points(colors.gradient)),
+            ParticleSystemGradientMode.TwoGradients => new ParticleSystem.MinMaxGradient(Points(colors.gradientMin), Points(colors.gradientMax)),
+            ParticleSystemGradientMode.TwoColors => new ParticleSystem.MinMaxGradient(Neutral(colors.colorMin), Neutral(colors.colorMax)),
+            ParticleSystemGradientMode.RandomColor => new ParticleSystem.MinMaxGradient(Points(colors.gradient)) { mode = ParticleSystemGradientMode.RandomColor },
+            _ => new ParticleSystem.MinMaxGradient(Neutral(colors.color))
+        };
+    }
+
     public static Material CreateParticleMaterial(Color hdrColor, bool alphaBlend = true, bool additive = false)
     {
         var mat = CloneSoftDotMaterial();
@@ -21,11 +85,6 @@ public static class StaffQuestVfxUtil
 
         BindSoftDotTexture(mat);
         return mat;
-    }
-
-    public static Material CreateLineMaterial(Color hdrColor)
-    {
-        return CreateLightningBoltMaterial(hdrColor);
     }
 
     public static Material CreateLightningBoltMaterial(
@@ -210,11 +269,6 @@ public static class StaffQuestVfxUtil
         return tex;
     }
 
-    public static Texture2D GetParticleTexture()
-    {
-        return GetSoftDotTexture();
-    }
-
     public static void BindSoftDotTexture(Material mat)
     {
         BindParticleTexture(mat, GetSoftDotTexture());
@@ -231,11 +285,6 @@ public static class StaffQuestVfxUtil
         if (mat.HasProperty("_MainTex"))
             mat.SetTexture("_MainTex", texture);
         mat.mainTexture = texture;
-    }
-
-    public static void ApplyParticleTexture(Material mat)
-    {
-        BindSoftDotTexture(mat);
     }
 
     public static void ConfigureParticleRenderer(

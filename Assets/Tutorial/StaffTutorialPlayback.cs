@@ -1,0 +1,269 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+public sealed class StaffTutorialPlayback : MonoBehaviour
+{
+    [Serializable]
+    public struct TrackedPose
+    {
+        public bool tracked;
+        public Vector3 position;
+        public Quaternion rotation;
+    }
+
+    [Serializable]
+    public struct Sample
+    {
+        public float time;
+        public TrackedPose staff;
+        public Vector3 tip;
+    }
+
+    [Serializable]
+    public sealed class Take
+    {
+        public int version;
+        public float cueTime;
+        public float[] cueTimes;
+        public Sample[] samples;
+    }
+
+    Transform _staff;
+    Transform _target;
+    GameObject _wizard;
+    StaffTutorialWizard _rig;
+    StaffSpellDrawer _drawer;
+    Transform _drawingTip;
+    TrailRenderer _trail;
+    ParticleSystem _sparkles;
+    StaffPokeBeam _beam;
+    StaffEclipseLightningStrike _eclipse;
+    StaffAstralImplosion _astral;
+    Vector3 _lastSparklePoint;
+    Take _take;
+    float _duration;
+    float _started;
+    int _sample;
+    int _cue;
+    float _trailStartTime;
+    float _sparkleSpacingSquared;
+    int _lesson;
+    float[] _cues;
+
+    public void Configure(Transform liveStaff, GameObject wizard, Transform target, Material material, float sizeMultiplier,
+        StaffTutorialWizard.GripPose gripPose)
+    {
+        _target = target;
+        _beam = liveStaff.GetComponent<StaffPokeBeam>();
+        _eclipse = liveStaff.GetComponent<StaffEclipseLightningStrike>();
+        _astral = liveStaff.GetComponent<StaffAstralImplosion>();
+        _staff = new GameObject("Demo Staff").transform;
+        _staff.SetParent(transform, false);
+        foreach (var source in liveStaff.GetComponentsInChildren<MeshFilter>())
+        {
+            if (source.sharedMesh == null || source.GetComponent<MeshRenderer>() == null)
+                continue;
+
+            var mesh = new GameObject(source.name);
+            mesh.transform.SetParent(_staff, false);
+            mesh.transform.localPosition = liveStaff.InverseTransformPoint(source.transform.position);
+            mesh.transform.localRotation = Quaternion.Inverse(liveStaff.rotation) * source.transform.rotation;
+            var scale = liveStaff.lossyScale;
+            var sourceScale = source.transform.lossyScale;
+            mesh.transform.localScale = new Vector3(sourceScale.x / scale.x, sourceScale.y / scale.y, sourceScale.z / scale.z);
+            mesh.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
+            ApplyMaterial(mesh.AddComponent<MeshRenderer>(), material, source.sharedMesh.subMeshCount);
+        }
+
+        CreateWizard(wizard, material, gripPose);
+        _rig?.BindStaff(_staff, gripPose);
+        transform.localScale = Vector3.one * sizeMultiplier;
+        _staff.gameObject.SetActive(false);
+        _drawer = liveStaff.GetComponent<StaffSpellDrawer>();
+        if (_drawer != null)
+        {
+            _drawingTip = new GameObject("Spectral Drawing Tip").transform;
+            _drawingTip.SetParent(transform, false);
+            (_trail, _sparkles) = _drawer.CreateSpectralDrawing(_drawingTip, sizeMultiplier);
+            float spacing = _drawer.DrawingPointSpacing * sizeMultiplier;
+            _sparkleSpacingSquared = spacing * spacing;
+        }
+    }
+
+    void CreateWizard(GameObject model, Material material, StaffTutorialWizard.GripPose gripPose)
+    {
+        _wizard = Instantiate(model, transform, false);
+        foreach (var animator in _wizard.GetComponentsInChildren<Animator>())
+            animator.enabled = false;
+        StaffTutorialWizard.AlignModelForward(_wizard.transform, transform.forward);
+        var renderers = _wizard.GetComponentsInChildren<SkinnedMeshRenderer>();
+        if (renderers.Length == 0)
+        {
+            Destroy(_wizard);
+            _wizard = null;
+            return;
+        }
+
+        var bounds = renderers[0].bounds;
+        foreach (var renderer in renderers)
+        {
+            bounds.Encapsulate(renderer.bounds);
+            ApplyMaterial(renderer, material, renderer.sharedMaterials.Length);
+        }
+
+        if (bounds.size.y > 0.01f)
+        {
+            _wizard.transform.localScale *= 1.72f / bounds.size.y;
+            bounds = renderers[0].bounds;
+            foreach (var renderer in renderers)
+                bounds.Encapsulate(renderer.bounds);
+            var feet = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            _wizard.transform.position += transform.position - feet;
+        }
+
+        _rig = new StaffTutorialWizard(transform, _wizard.transform, gripPose);
+        if (!_rig.IsReady)
+        {
+            Debug.LogWarning("Tutorial wizard could not apply the authored staff grip to its rig.", this);
+            Destroy(_wizard);
+            _wizard = null;
+            _rig = null;
+            return;
+        }
+
+        _wizard.SetActive(false);
+    }
+
+    static void ApplyMaterial(Renderer renderer, Material material, int count)
+    {
+        var materials = new Material[count];
+        Array.Fill(materials, material);
+        renderer.sharedMaterials = materials;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+    }
+
+    public void Play(Take take, int lesson)
+    {
+        _take = take;
+        _lesson = lesson;
+        _cues = take.cueTimes is { Length: > 0 } ? take.cueTimes : new[] { take.cueTime };
+        _duration = take.samples[^1].time;
+        if (lesson > 0)
+        {
+            _duration = Mathf.Min(_duration, take.cueTime + 1.6f);
+            // The recordings include a still lead-in before the first gesture.
+            _trailStartTime = lesson == 2 ? 1.8f : 2.5f;
+        }
+
+        if (_wizard != null)
+            _wizard.SetActive(true);
+        Restart();
+    }
+
+    public void HideDemo()
+    {
+        _take = null;
+        _staff.gameObject.SetActive(false);
+        if (_wizard != null)
+            _wizard.SetActive(false);
+        ClearTrail();
+    }
+
+    void Restart()
+    {
+        _started = Time.unscaledTime;
+        _sample = 0;
+        _cue = 0;
+        ClearTrail();
+    }
+
+    void Update()
+    {
+        if (_take == null)
+            return;
+
+        float time = Time.unscaledTime - _started;
+        if (time >= _duration + 0.8f)
+        {
+            Restart();
+            time = 0f;
+        }
+
+        var samples = _take.samples;
+        while (_sample + 1 < samples.Length && samples[_sample + 1].time <= Mathf.Min(time, _duration))
+            _sample++;
+
+        var first = samples[_sample];
+        var next = samples[Mathf.Min(_sample + 1, samples.Length - 1)];
+        float t = Mathf.InverseLerp(first.time, next.time, Mathf.Min(time, _duration));
+        SetPose(_staff, first.staff, next.staff, t);
+        _rig?.Move();
+
+        var tip = transform.TransformPoint(Vector3.Lerp(first.tip, next.tip, t));
+        UpdateDrawing(tip, first.staff.tracked && _lesson > 0 && time >= _trailStartTime && time <= _take.cueTime);
+
+        while (_cue < _cues.Length && time >= _cues[_cue])
+        {
+            _cue++;
+            if (_lesson == 0)
+                _beam.PlaySpectralBolt(tip, _target.position + Vector3.up * 1.1f);
+            else if (_lesson == 1)
+                _eclipse?.PlaySpectralStrike(_target.position);
+            else
+                _astral?.PlaySpectralImplosion(_target.position);
+        }
+    }
+
+    void UpdateDrawing(Vector3 point, bool drawing)
+    {
+        if (_trail == null)
+            return;
+
+        _drawingTip.position = point;
+        if (!drawing)
+        {
+            if (_trail.emitting)
+            {
+                _trail.emitting = false;
+                _sparkles.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+            }
+            return;
+        }
+
+        if (!_trail.emitting)
+        {
+            _trail.Clear();
+            _trail.emitting = true;
+            _sparkles.Play();
+        }
+        else if ((point - _lastSparklePoint).sqrMagnitude < _sparkleSpacingSquared)
+            return;
+
+        _lastSparklePoint = point;
+        _drawer.EmitDrawingSparkle(_sparkles);
+    }
+
+    void ClearTrail()
+    {
+        if (_trail != null)
+        {
+            _trail.emitting = false;
+            _trail.Clear();
+        }
+        _sparkles?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+    }
+
+    static void SetPose(Transform target, TrackedPose from, TrackedPose to, float t)
+    {
+        target.gameObject.SetActive(from.tracked);
+        if (!from.tracked)
+            return;
+        if (!to.tracked)
+            to = from;
+        target.localPosition = Vector3.Lerp(from.position, to.position, t);
+        target.localRotation = Quaternion.Slerp(from.rotation, to.rotation, t);
+    }
+
+}

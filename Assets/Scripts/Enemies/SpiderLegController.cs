@@ -357,7 +357,6 @@ public class SpiderLegController : MonoBehaviour
         };
     }
 
-    LegGroupSettings GetGroupSettings(LegSetup setup) => GetGroupSettingsForRow(ResolveRow(setup));
 
     LegRow ResolveRow(LegSetup setup)
     {

@@ -1,0 +1,428 @@
+using System;
+using System.Collections;
+using UnityEngine;
+
+[RequireComponent(typeof(WaveDirector), typeof(WaveStoryVoiceLines))]
+public sealed class StaffTutorial : MonoBehaviour
+{
+    static readonly string[] ClipPrefixes = { "QuickAttack", "Eclipse", "Astral" };
+    const float SpawnBeat = 2f;
+    const float SuccessBeat = 1f;
+    const float RevealBeat = 0.5f;
+
+    [SerializeField] TextAsset[] takes;
+    [SerializeField] Shader ghostShader;
+    [SerializeField, Min(1f)] float specterScale = 4f;
+    [SerializeField] GameObject wizardModel;
+    [SerializeField] TextAsset wizardGrip;
+    [SerializeField] GameObject dummyModel;
+    [SerializeField] Shader dummyShader;
+    [SerializeField] Texture2D dummyTexture;
+    [SerializeField] Texture2D hayTexture;
+    [SerializeField] Transform wizardSpawn;
+    [SerializeField] Transform dummySpawn;
+    [SerializeField] FloatingMagicRune eclipsePlate;
+    [SerializeField] FloatingMagicRune astralPlate;
+    [SerializeField] AudioClip runeSpawnClip;
+    [SerializeField] AudioClip[] dummySpawnClips;
+    [SerializeField] AudioClip specterLoopClip;
+    [SerializeField, Range(0f, 1f)] float specterLoopVolume = 0.16f;
+    [SerializeField, Min(5f)] float reminderDelay = 18f;
+
+    WaveDirector _director;
+    WaveStoryVoiceLines _narrator;
+    StaffVoiceSummon _voice;
+    StaffPokeBeam _beam;
+    StaffSpellDrawer _drawer;
+    StaffMarkerProjectile _projectile;
+    StaffTutorialPlayback _playback;
+    StaffTutorialPlayback.Take[] _motion;
+    GameObject _demo;
+    GameObject _dummy;
+    AudioSource _specterAudio;
+    Coroutine _lessonRoutine;
+    Collider _practiceTarget;
+    Material _ghostMaterial;
+    Material _targetMaterial;
+    Material _hayMaterial;
+    AudioClip _reminderClip;
+    int _lesson;
+    int _hits;
+    float _lastInteraction;
+    bool _practice;
+    bool _canCompleteLesson;
+    bool _passed;
+    bool _mutedVoice;
+
+    public bool HasStarted { get; private set; }
+    public bool InputLocked { get; private set; }
+
+    void Awake()
+    {
+        eclipsePlate?.HideUntilReveal();
+        astralPlate?.HideUntilReveal();
+    }
+
+    public bool TryStartTrial()
+    {
+        if (!_practice || !_director.TryBeginWaves())
+            return false;
+
+        _practice = false;
+        if (_lessonRoutine != null)
+            StopCoroutine(_lessonRoutine);
+        if (_reminderClip != null)
+            _narrator.FadeLine(_reminderClip);
+        SetDummyVisible(false);
+        CleanupDemo();
+        return true;
+    }
+
+    public bool TryBegin()
+    {
+        if (HasStarted || !isActiveAndEnabled || takes == null || takes.Length != ClipPrefixes.Length
+            || wizardModel == null || wizardGrip == null || ghostShader == null
+            || wizardSpawn == null || dummySpawn == null)
+            return false;
+
+        var staff = FindAnyObjectByType<StaffPoseDriver>();
+        if (staff == null
+            || !staff.TryGetComponent(out _beam) || !staff.TryGetComponent(out _drawer)
+            || !staff.TryGetComponent(out _projectile) || dummyModel == null || dummyShader == null)
+            return false;
+
+        _motion = new StaffTutorialPlayback.Take[takes.Length];
+        for (int i = 0; i < takes.Length; i++)
+        {
+            if (takes[i] == null)
+                return false;
+            try
+            {
+                _motion[i] = JsonUtility.FromJson<StaffTutorialPlayback.Take>(takes[i].text);
+            }
+            catch (ArgumentException exception)
+            {
+                Debug.LogException(exception, this);
+                return false;
+            }
+
+            var take = _motion[i];
+            if (take == null || take.version != 1 || take.samples is not { Length: > 1 }
+                || take.cueTime < 0f || take.cueTime > take.samples[^1].time)
+                return false;
+        }
+
+        _director = GetComponent<WaveDirector>();
+        _narrator = GetComponent<WaveStoryVoiceLines>();
+        _voice = staff.GetComponent<StaffVoiceSummon>();
+        _beam.BeamHit += HandleBeamHit;
+        _beam.ThrustStarted += HandleInteraction;
+        _projectile.SpellImpacted += HandleSpellImpact;
+        if (_voice != null)
+            _voice.SpellInputAccepted += HandleInteraction;
+
+        HasStarted = true;
+        InputLocked = true;
+        _drawer.CancelForTutorialNarration();
+        _lessonRoutine = StartCoroutine(RunLessons(staff.transform));
+        return true;
+    }
+
+    void CreateDemo(Transform liveStaff)
+    {
+        _demo = SpawnAtAnchor("Staff Tutorial", wizardSpawn);
+        _dummy = SpawnAtAnchor("Tutorial Training Dummy", dummySpawn);
+        _demo.transform.rotation = FaceTarget(_demo.transform, _dummy.transform);
+        CreateDummyMesh();
+        _dummy.SetActive(false);
+
+        _ghostMaterial = new Material(ghostShader) { color = new Color(0.18f, 0.8f, 1f, 0.78f) };
+        _playback = _demo.AddComponent<StaffTutorialPlayback>();
+        _ghostMaterial.SetVector("_SpecterOrigin", _demo.transform.position);
+        _ghostMaterial.SetFloat("_SpecterScale", specterScale);
+        var gripPose = JsonUtility.FromJson<StaffTutorialWizard.GripPose>(wizardGrip.text);
+        _playback.Configure(liveStaff, wizardModel, _dummy.transform, _ghostMaterial, specterScale, gripPose);
+        if (specterLoopClip != null)
+        {
+            var sound = new GameObject("Specter Ambience");
+            sound.transform.SetParent(_demo.transform, false);
+            sound.transform.localPosition = Vector3.up * 1.1f;
+            _specterAudio = sound.AddComponent<AudioSource>();
+            _specterAudio.playOnAwake = false;
+            _specterAudio.clip = specterLoopClip;
+            _specterAudio.loop = true;
+            _specterAudio.volume = specterLoopVolume;
+            _specterAudio.spatialBlend = 1f;
+            _specterAudio.spatialize = true;
+            _specterAudio.minDistance = 3f;
+            _specterAudio.maxDistance = 22f;
+            _specterAudio.rolloffMode = AudioRolloffMode.Linear;
+            _specterAudio.dopplerLevel = 0f;
+        }
+    }
+
+    static Quaternion FaceTarget(Transform wizard, Transform target)
+    {
+        var direction = Vector3.ProjectOnPlane(target.position - wizard.position, Vector3.up);
+        return direction.sqrMagnitude > 0.001f ? Quaternion.LookRotation(direction) : wizard.rotation;
+    }
+
+    static GameObject SpawnAtAnchor(string objectName, Transform anchor)
+    {
+        var spawned = new GameObject(objectName);
+        spawned.transform.SetPositionAndRotation(anchor.position, anchor.rotation);
+        return spawned;
+    }
+
+    void CreateDummyMesh()
+    {
+        var model = Instantiate(dummyModel, _dummy.transform, false);
+        var renderers = model.GetComponentsInChildren<Renderer>();
+        if (renderers.Length > 0)
+        {
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers)
+                bounds.Encapsulate(renderer.bounds);
+            if (bounds.size.y > 0.01f)
+            {
+                model.transform.localScale *= 1.5f / bounds.size.y;
+                bounds = renderers[0].bounds;
+                foreach (var renderer in renderers)
+                    bounds.Encapsulate(renderer.bounds);
+                model.transform.position += _dummy.transform.position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            }
+        }
+
+        _targetMaterial = new Material(dummyShader) { mainTexture = dummyTexture };
+        _hayMaterial = new Material(dummyShader) { mainTexture = hayTexture };
+        if (hayTexture != null)
+        {
+            _hayMaterial.SetFloat("_AlphaClip", 1f);
+            _hayMaterial.SetFloat("_Cutoff", 0.45f);
+            _hayMaterial.SetFloat("_Cull", 0f);
+            _hayMaterial.EnableKeyword("_ALPHATEST_ON");
+        }
+        foreach (var renderer in renderers)
+        {
+            var materials = renderer.sharedMaterials;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var material = materials[i];
+                var name = material != null ? material.name : "";
+                var textureName = material != null && material.mainTexture != null ? material.mainTexture.name : "";
+                bool isHay = name.IndexOf("hay", StringComparison.OrdinalIgnoreCase) >= 0
+                    || textureName.IndexOf("hay", StringComparison.OrdinalIgnoreCase) >= 0;
+                materials[i] = isHay ? _hayMaterial : _targetMaterial;
+            }
+            renderer.sharedMaterials = materials;
+        }
+
+        var collider = _dummy.AddComponent<CapsuleCollider>();
+        collider.center = new Vector3(0f, 0.85f, 0f);
+        collider.height = 1.85f;
+        collider.radius = 0.52f;
+        _practiceTarget = collider;
+    }
+
+    float SetDummyVisible(bool visible)
+    {
+        if (_dummy == null || _dummy.activeSelf == visible)
+            return 0f;
+
+        var position = _dummy.transform.position + Vector3.up * 0.45f;
+        _dummy.SetActive(visible);
+        SpiderSpawnFx.Instance?.PlaySpectralPuff(position, 1.4f, 0.52f);
+
+        if (!visible || dummySpawnClips == null || dummySpawnClips.Length == 0)
+            return 0f;
+
+        var clip = dummySpawnClips[UnityEngine.Random.Range(0, dummySpawnClips.Length)];
+        return StaffSpatialSfxPool.TryPlay(clip, position, 0.78f, 1.5f, 14f, Vector2.one) ? clip.length : 0f;
+    }
+
+    IEnumerator RunLessons(Transform staff)
+    {
+        // Prepare the hidden scene objects and audio while the welcome is playing.
+        yield return PlayLine("Welcome", onStarted: () => StartCoroutine(PrepareDemo(staff)));
+        while (_playback == null)
+            yield return null;
+
+        _playback.Play(_motion[0], 0);
+        _specterAudio?.Play();
+        yield return new WaitForSecondsRealtime(RevealBeat);
+
+        for (_lesson = 0; _lesson < _motion.Length; _lesson++)
+        {
+            _passed = false;
+            _hits = 0;
+            _canCompleteLesson = false;
+            InputLocked = true;
+            _drawer.CancelForTutorialNarration();
+            var dummySoundLength = SetDummyVisible(true);
+            if (_lesson != 0)
+                _playback.Play(_motion[_lesson], _lesson);
+            var prefix = ClipPrefixes[_lesson];
+
+            yield return new WaitForSecondsRealtime(Mathf.Max(SpawnBeat, dummySoundLength));
+            yield return PlayLine($"{prefix}_Intro");
+            InputLocked = false;
+            _canCompleteLesson = true;
+            _lastInteraction = Time.unscaledTime;
+            if (_lesson > 0)
+            {
+                yield return new WaitForSecondsRealtime(RevealBeat);
+                var rune = _lesson == 1 ? eclipsePlate : astralPlate;
+                rune?.Reveal(runeSpawnClip);
+            }
+            int lastReminder = -1;
+
+            while (!_passed)
+            {
+                yield return null;
+                if (_passed || Time.unscaledTime - _lastInteraction < reminderDelay || _narrator.IsPlaying)
+                    continue;
+
+                lastReminder = WaveStoryVoiceLines.ChooseReminder(3, lastReminder);
+                yield return PlayLine($"{prefix}_Reminder{lastReminder + 1:00}", reminder: true);
+                _lastInteraction = Time.unscaledTime;
+            }
+
+            _canCompleteLesson = false;
+            if (_lesson == 2)
+                yield return new WaitForSecondsRealtime(0.65f);
+            SetDummyVisible(false);
+            yield return new WaitForSecondsRealtime(SuccessBeat);
+            yield return PlayLine($"{prefix}_Success");
+        }
+
+        _playback.enabled = false;
+        _playback.HideDemo();
+        _specterAudio?.Stop();
+        _practice = true;
+        SetDummyVisible(true);
+        _lastInteraction = Time.unscaledTime;
+        int lastPracticeReminder = -1;
+        while (_practice)
+        {
+            yield return null;
+            if (Time.unscaledTime - _lastInteraction < 40f || _narrator.IsPlaying)
+                continue;
+            lastPracticeReminder = WaveStoryVoiceLines.ChooseReminder(2, lastPracticeReminder);
+            yield return PlayLine($"Practice_Reminder{lastPracticeReminder + 1:00}", reminder: true);
+            _lastInteraction = Time.unscaledTime;
+        }
+    }
+
+    IEnumerator PrepareDemo(Transform staff)
+    {
+        yield return null;
+        CreateDemo(staff);
+        if (dummySpawnClips != null)
+        {
+            foreach (var clip in dummySpawnClips)
+            {
+                if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
+                    clip.LoadAudioData();
+                yield return null;
+            }
+        }
+
+        foreach (var clip in new[] { specterLoopClip, runeSpawnClip })
+            if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
+                clip.LoadAudioData();
+        StaffSpatialSfxPool.Warmup();
+    }
+
+    IEnumerator PlayLine(string suffix, bool reminder = false, Action onStarted = null)
+    {
+        while (_narrator.IsPlaying)
+            yield return null;
+
+        var clip = Resources.Load<AudioClip>($"TutorialVoice/Tutorial_{suffix}");
+        if (clip == null)
+        {
+            onStarted?.Invoke();
+            yield break;
+        }
+
+        if (reminder)
+            _reminderClip = clip;
+        else
+        {
+            _mutedVoice = _voice != null;
+            _voice?.SetTutorialNarration(true);
+        }
+        _narrator.QueueTutorialLine(clip);
+        onStarted?.Invoke();
+        while (_narrator.IsPlaying)
+            yield return null;
+        _reminderClip = null;
+        ResumeListening();
+    }
+
+    void HandleInteraction()
+    {
+        _lastInteraction = Time.unscaledTime;
+        if (_reminderClip != null)
+            _narrator.FadeLine(_reminderClip);
+    }
+
+    void HandleBeamHit(Collider hit)
+    {
+        if (!_canCompleteLesson || _passed || _lesson != 0 || hit != _practiceTarget)
+            return;
+
+        HandleInteraction();
+        _hits++;
+        _passed = _hits >= 3;
+        if (_passed)
+            SetDummyVisible(false);
+    }
+
+    void HandleSpellImpact(StaffSummonKind spell)
+    {
+        if (_canCompleteLesson && !_passed
+            && ((_lesson == 1 && spell == StaffSummonKind.InfinityEclipse)
+                || (_lesson == 2 && spell == StaffSummonKind.SpiralAstral)))
+        {
+            HandleInteraction();
+            _passed = true;
+            if (_lesson == 1)
+                SetDummyVisible(false);
+        }
+    }
+
+    void ResumeListening()
+    {
+        if (!_mutedVoice)
+            return;
+        _mutedVoice = false;
+        if (_voice != null)
+            _voice.SetTutorialNarration(false);
+    }
+
+    void CleanupDemo()
+    {
+        ResumeListening();
+        if (_beam != null)
+            _beam.BeamHit -= HandleBeamHit;
+        if (_beam != null)
+            _beam.ThrustStarted -= HandleInteraction;
+        if (_projectile != null)
+            _projectile.SpellImpacted -= HandleSpellImpact;
+        if (_voice != null)
+            _voice.SpellInputAccepted -= HandleInteraction;
+        if (_demo != null)
+            Destroy(_demo);
+        if (_ghostMaterial != null)
+            Destroy(_ghostMaterial);
+        if (_dummy != null)
+            Destroy(_dummy);
+        if (_hayMaterial != null)
+            Destroy(_hayMaterial);
+        if (_targetMaterial != null)
+            Destroy(_targetMaterial);
+    }
+
+    void OnDestroy() => CleanupDemo();
+}

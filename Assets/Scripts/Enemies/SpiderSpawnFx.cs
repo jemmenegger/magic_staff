@@ -7,6 +7,15 @@ using UnityEngine;
 /// </summary>
 public class SpiderSpawnFx : MonoBehaviour
 {
+    static readonly Color SpectralBlue = new(0.18f, 0.8f, 1f, 1f);
+
+    sealed class SpectralBurst
+    {
+        public ParticleSystem Smoke;
+        public Light Light;
+        public Coroutine Fade;
+    }
+
     public static SpiderSpawnFx Instance { get; private set; }
 
     [Header("Audio")]
@@ -28,6 +37,11 @@ public class SpiderSpawnFx : MonoBehaviour
     [SerializeField] float smokeLifetime = 1.6f;
 
     Material _smokeMat;
+    Material _spectralSmokeMat;
+    Material _dustMat;
+    readonly SpectralBurst[] _spectralBursts = new SpectralBurst[4];
+    ParticleSystem _groundDust;
+    int _nextSpectralBurst;
     GameObject _burstRoot;
     Light _flashLight;
     Transform _smokeRoot;
@@ -49,12 +63,19 @@ public class SpiderSpawnFx : MonoBehaviour
 
         if (_smokeMat != null)
             Destroy(_smokeMat);
+        if (_spectralSmokeMat != null)
+            Destroy(_spectralSmokeMat);
+        if (_dustMat != null)
+            Destroy(_dustMat);
     }
 
     public void Warmup()
     {
+        if (_warmedUp)
+            return;
         PreloadClips();
         EnsureBurstPool();
+        PrepareExtraSmoke();
         _warmedUp = true;
     }
 
@@ -78,14 +99,79 @@ public class SpiderSpawnFx : MonoBehaviour
         _burstRoot.SetActive(false);
     }
 
-    public void Play(Vector3 position, float enemyScale = 1f)
+    public void Play(Vector3 position, float enemyScale = 1f, bool playSound = true)
     {
         if (!_warmedUp)
             Warmup();
 
         var scale = Mathf.Max(enemyScale, 0.5f);
         var ground = SnapToGround(position);
-        ActivateBurst(ground, scale, playSound: true);
+        ActivateBurst(ground, scale, playSound);
+    }
+
+    public void PlaySpectralPuff(Vector3 center, float size, float strength)
+    {
+        Warmup();
+        var burst = _spectralBursts[_nextSpectralBurst];
+        _nextSpectralBurst = (_nextSpectralBurst + 1) % _spectralBursts.Length;
+        if (burst.Fade != null)
+            StopCoroutine(burst.Fade);
+
+        burst.Smoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        burst.Smoke.transform.position = center;
+        float drift = Mathf.Min(1f, size);
+        var main = burst.Smoke.main;
+        main.startColor = new Color(1f, 1f, 1f, strength);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.55f * size, 1.1f * size);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.08f * drift, 0.35f * drift);
+        main.gravityModifier = -0.03f * drift;
+        var shape = burst.Smoke.shape;
+        shape.radius = 0.42f * size;
+        var velocity = burst.Smoke.velocityOverLifetime;
+        velocity.x = velocity.z = new ParticleSystem.MinMaxCurve(-0.12f * drift, 0.12f * drift);
+        velocity.y = new ParticleSystem.MinMaxCurve(0.15f * drift, 0.45f * drift);
+        burst.Light.range = 2.5f * size;
+        burst.Fade = StartCoroutine(FadeLight(burst.Light, lightPeakIntensity * strength * drift * 0.45f));
+        burst.Smoke.Play();
+    }
+
+    public void PlayGroundDust(Vector3 center)
+    {
+        Warmup();
+        _groundDust.transform.position = center;
+        if (!_groundDust.isPlaying)
+            _groundDust.Play();
+        _groundDust.Emit(5);
+    }
+
+    void PrepareExtraSmoke()
+    {
+        _spectralSmokeMat = StaffQuestVfxUtil.CreateParticleMaterial(SpectralBlue);
+        StaffQuestVfxUtil.EnsureTransparentParticleMaterial(_spectralSmokeMat);
+        for (int i = 0; i < _spectralBursts.Length; i++)
+        {
+            var root = new GameObject("Spectral Puff");
+            root.transform.SetParent(transform, false);
+            var smoke = BuildSmokeParticle(root.transform, 1f, SpectralBlue, _spectralSmokeMat);
+            var flash = root.AddComponent<Light>();
+            flash.type = LightType.Point;
+            flash.shadows = LightShadows.None;
+            flash.color = SpectralBlue;
+            flash.intensity = 0f;
+            _spectralBursts[i] = new SpectralBurst { Smoke = smoke, Light = flash };
+        }
+
+        var dust = new GameObject("Astral Ground Dust");
+        dust.transform.SetParent(transform, false);
+        var dustColor = new Color(0.54f, 0.45f, 0.38f);
+        _dustMat = StaffQuestVfxUtil.CreateParticleMaterial(Color.white);
+        _groundDust = BuildSmokeParticle(dust.transform, 0.46f, dustColor, _dustMat);
+        var main = _groundDust.main;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 0.8f);
+        main.startColor = new Color(1f, 0.85f, 0.72f, 0.28f);
+        main.maxParticles = 15;
+        var emission = _groundDust.emission;
+        emission.enabled = false;
     }
 
     void ActivateBurst(Vector3 groundPoint, float scale, bool playSound)
@@ -117,19 +203,26 @@ public class SpiderSpawnFx : MonoBehaviour
 
     IEnumerator FlashLightRoutine(float scale)
     {
-        var peak = lightPeakIntensity * scale;
+        yield return FadeLight(_flashLight, lightPeakIntensity * scale);
+        _flashRoutine = null;
+    }
+
+    IEnumerator FadeLight(Light light, float peak)
+    {
         var fadeDuration = Mathf.Max(lightFadeSeconds, 0.05f);
         var elapsed = 0f;
         while (elapsed < fadeDuration)
         {
             elapsed += Time.deltaTime;
             var t = elapsed / fadeDuration;
-            _flashLight.intensity = Mathf.Lerp(peak, 0f, t * t);
+            if (light == null)
+                yield break;
+            light.intensity = Mathf.Lerp(peak, 0f, t * t);
             yield return null;
         }
 
-        _flashLight.intensity = 0f;
-        _flashRoutine = null;
+        if (light != null)
+            light.intensity = 0f;
     }
 
     IEnumerator ReleaseBurstRoutine()
@@ -168,20 +261,20 @@ public class SpiderSpawnFx : MonoBehaviour
         _smokeRoot = new GameObject("SpiderSpawnSmoke").transform;
         _smokeRoot.SetParent(_burstRoot.transform, false);
         _smokeRoot.localPosition = Vector3.up * 0.12f;
-        _smokePs = BuildSmokeParticle(_smokeRoot);
+        _smokePs = BuildSmokeParticle(_smokeRoot, smokeScale, tintColor, _smokeMat);
     }
 
-    ParticleSystem BuildSmokeParticle(Transform parent)
+    ParticleSystem BuildSmokeParticle(Transform parent, float puffScale, Color tint, Material material)
     {
         var ps = parent.gameObject.AddComponent<ParticleSystem>();
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
-        var puffScale = smokeScale;
+        var driftScale = Mathf.Min(1f, puffScale);
         var main = ps.main;
         main.duration = 0.35f;
         main.loop = false;
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, smokeLifetime);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.08f, 0.35f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.08f * driftScale, 0.35f * driftScale);
         main.startSize = new ParticleSystem.MinMaxCurve(0.55f * puffScale, 1.1f * puffScale);
         main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
         main.gravityModifier = -0.03f;
@@ -189,7 +282,7 @@ public class SpiderSpawnFx : MonoBehaviour
         main.maxParticles = 64;
         main.playOnAwake = false;
 
-        var smokeTint = Color.Lerp(tintColor, Color.white, 0.3f);
+        var smokeTint = Color.Lerp(tint, Color.white, 0.3f);
         smokeTint.a = 0.85f;
         var startColor = main.startColor;
         startColor.mode = ParticleSystemGradientMode.Color;
@@ -213,9 +306,9 @@ public class SpiderSpawnFx : MonoBehaviour
         var velocityOverLifetime = ps.velocityOverLifetime;
         velocityOverLifetime.enabled = true;
         velocityOverLifetime.space = ParticleSystemSimulationSpace.World;
-        var drift = new ParticleSystem.MinMaxCurve(-0.12f, 0.12f);
+        var drift = new ParticleSystem.MinMaxCurve(-0.12f * driftScale, 0.12f * driftScale);
         velocityOverLifetime.x = drift;
-        velocityOverLifetime.y = new ParticleSystem.MinMaxCurve(0.15f, 0.45f);
+        velocityOverLifetime.y = new ParticleSystem.MinMaxCurve(0.15f * driftScale, 0.45f * driftScale);
         velocityOverLifetime.z = drift;
 
         var sizeOverLifetime = ps.sizeOverLifetime;
@@ -228,7 +321,7 @@ public class SpiderSpawnFx : MonoBehaviour
 
         var colorOverLifetime = ps.colorOverLifetime;
         colorOverLifetime.enabled = true;
-        var core = new Color(tintColor.r * 1.5f, tintColor.g * 1.5f, tintColor.b * 1.5f, 1f);
+        var core = new Color(tint.r * 1.5f, tint.g * 1.5f, tint.b * 1.5f, 1f);
         var mid = Color.Lerp(core, Color.white, 0.4f);
         var fade = new Color(core.r * 0.6f, core.g * 0.6f, core.b * 0.6f, 1f);
         var gradient = new Gradient();
@@ -248,7 +341,7 @@ public class SpiderSpawnFx : MonoBehaviour
             });
         colorOverLifetime.color = gradient;
 
-        StaffQuestVfxUtil.ConfigureParticleRenderer(ps, _smokeMat, additive: false);
+        StaffQuestVfxUtil.ConfigureParticleRenderer(ps, material, additive: false);
         return ps;
     }
 
@@ -274,62 +367,13 @@ public class SpiderSpawnFx : MonoBehaviour
 
     static Vector3 SnapToGround(Vector3 position)
     {
+        if (SpiderGroundQuery.TrySampleTerrainHeight(position, out var ground))
+            return ground + Vector3.up * 0.05f;
+
         var rayOrigin = position + Vector3.up * 8f;
-        if (Physics.Raycast(rayOrigin, Vector3.down, out var hit, 24f, ~0, QueryTriggerInteraction.Ignore))
-        {
-            var point = hit.point + Vector3.up * 0.05f;
-
-            if (TrySampleTerrainHeight(position, out var terrainPoint))
-            {
-                if (Mathf.Abs(terrainPoint.y - hit.point.y) > 0.02f)
-                    point = terrainPoint + Vector3.up * 0.05f;
-            }
-
-            return point;
-        }
-
-        if (TrySampleTerrainHeight(position, out var sampled))
-            return sampled + Vector3.up * 0.05f;
-
-        return position;
-    }
-
-    static bool TrySampleTerrainHeight(Vector3 worldPosition, out Vector3 point)
-    {
-        point = default;
-        var terrains = Terrain.activeTerrains;
-        if (terrains == null || terrains.Length == 0)
-            return false;
-
-        Terrain bestTerrain = null;
-        var bestHeight = float.NegativeInfinity;
-
-        for (var i = 0; i < terrains.Length; i++)
-        {
-            var terrain = terrains[i];
-            if (terrain == null || terrain.terrainData == null)
-                continue;
-
-            var terrainPos = terrain.transform.position;
-            var size = terrain.terrainData.size;
-            var localX = worldPosition.x - terrainPos.x;
-            var localZ = worldPosition.z - terrainPos.z;
-            if (localX < 0f || localZ < 0f || localX > size.x || localZ > size.z)
-                continue;
-
-            var height = terrain.SampleHeight(worldPosition) + terrainPos.y;
-            if (bestTerrain == null || height > bestHeight)
-            {
-                bestTerrain = terrain;
-                bestHeight = height;
-            }
-        }
-
-        if (bestTerrain == null)
-            return false;
-
-        point = new Vector3(worldPosition.x, bestHeight, worldPosition.z);
-        return true;
+        return Physics.Raycast(rayOrigin, Vector3.down, out var hit, 24f, ~0, QueryTriggerInteraction.Ignore)
+            ? hit.point + Vector3.up * 0.05f
+            : position;
     }
 
     static Color LightColorFromTint(Color tint)

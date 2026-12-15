@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// Crystal light stages (only change when an infinity completes):
 /// 1 idle (very dim) → 2 infinity alone → 3 infinity + "eclipse…" said while drawing.
-/// Ding + burst play only on stage 3 at infinity completion.
+/// Plays a ding when the spell is completed.
 /// </summary>
 public class StaffCrystalSpell : MonoBehaviour
 {
@@ -44,7 +44,6 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] Renderer crystalOuterRenderer;
     [SerializeField] float outerTintWeight = 1f;
     [SerializeField] Light crystalLight;
-    [SerializeField] Transform effectAnchor;
 
     [Header("Outer shell materials")]
     [Tooltip("Blue outer look for infinity / eclipse summons.")]
@@ -122,11 +121,6 @@ public class StaffCrystalSpell : MonoBehaviour
     [Header("Completion feedback (stage 3 only)")]
     [SerializeField] AudioClip dingClip;
     [SerializeField] float dingVolume = 0.5f;
-    [Tooltip("Burst sphere alpha at peak; RGB comes from the active spell emission.")]
-    [SerializeField] Color burstColor = new(1f, 1f, 1f, 0.45f);
-    [SerializeField] float burstStartScale = 0.04f;
-    [SerializeField] float burstEndScale = 0.2f;
-    [SerializeField] float burstDuration = 0.55f;
 
     [Header("Timing")]
     [SerializeField] float fadeInSeconds = 0.4f;
@@ -146,9 +140,7 @@ public class StaffCrystalSpell : MonoBehaviour
     Coroutine _activeRoutine;
     Coroutine _previewRoutine;
     Coroutine _cancelRoutine;
-    string _status = "Stage 1 (dim)";
 
-    public string DiagnosticLines => $"Crystal: {_status}";
 
     void Awake()
     {
@@ -158,8 +150,6 @@ public class StaffCrystalSpell : MonoBehaviour
         if (crystalLight == null)
             crystalLight = FindCrystalLight();
 
-        if (effectAnchor == null)
-            effectAnchor = crystalLight != null ? crystalLight.transform : crystalInnerRenderer?.transform;
 
         ResolveCrystalRenderers();
         CacheIdleState();
@@ -346,7 +336,6 @@ public class StaffCrystalSpell : MonoBehaviour
             crystalLight.intensity = idleLightIntensity;
         }
 
-        _status = _crystalSlots.Count == 0 ? "No crystal renderer" : "Stage 1 (dim)";
     }
 
     Renderer FindCrystalRenderer(bool preferInner)
@@ -454,13 +443,11 @@ public class StaffCrystalSpell : MonoBehaviour
     /// <summary>Called when eclipse phrase is heard mid-draw.</summary>
     public void NotifyEclipseQueued()
     {
-        _status = "Eclipse queued";
         QueuePreviewTint(StaffSummonKind.InfinityEclipse);
     }
 
     public void NotifyAstralQueued()
     {
-        _status = "Astral queued";
         QueuePreviewTint(StaffSummonKind.SpiralAstral);
     }
 
@@ -498,7 +485,6 @@ public class StaffCrystalSpell : MonoBehaviour
 
     IEnumerator CancelFlickerRoutine()
     {
-        _status = "Spell fizzled";
         ApplyStage1Idle();
 
         if (crystalLight == null)
@@ -521,7 +507,6 @@ public class StaffCrystalSpell : MonoBehaviour
         crystalLight.color = _idleLightColor;
         crystalLight.intensity = idleLightIntensity;
         ApplyStage1Idle();
-        _status = "Stage 1 (dim)";
         _cancelRoutine = null;
     }
 
@@ -579,13 +564,6 @@ public class StaffCrystalSpell : MonoBehaviour
         var tintStrength = enhanced ? 1f : summonTintStrength;
         GetLightTarget(kind, tintStrength, out var targetLightColor, out var targetLightIntensity);
 
-        _status = kind switch
-        {
-            StaffSummonKind.InfinityEclipse => "Stage 3 (eclipse!)",
-            StaffSummonKind.SpiralAstral => "Astral implosion!",
-            StaffSummonKind.Spiral => "Spiral cast",
-            _ => "Stage 2 (infinity)"
-        };
 #if UNITY_EDITOR
         Debug.Log($"StaffCrystalSpell: summon complete → {kind}", this);
 #endif
@@ -599,7 +577,6 @@ public class StaffCrystalSpell : MonoBehaviour
         if (holdSeconds > 0f)
             yield return new WaitForSeconds(holdSeconds);
 
-        _status = "Fading to dim";
         yield return FadeToIdle(idleLightIntensity, fadeOutSeconds);
 
         _activeRoutine = null;
@@ -771,66 +748,6 @@ public class StaffCrystalSpell : MonoBehaviour
             tint.b / tintPeak * brightness,
             idle.a);
         return Color.Lerp(idle, shifted, strength);
-    }
-
-    IEnumerator BurstRoutine(StaffSummonKind kind)
-    {
-        if (effectAnchor == null)
-            yield break;
-
-        GetSlotTargets(kind, summonTintStrength, 0, out _, out var emission);
-        var burstRgb = LightColorFromEmission(emission);
-
-        var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        go.name = kind switch
-        {
-            StaffSummonKind.SpiralAstral => "AstralBurst",
-            _ => "EclipseBurst"
-        };
-        var collider = go.GetComponent<Collider>();
-        if (collider != null)
-            Destroy(collider);
-
-        go.transform.SetPositionAndRotation(effectAnchor.position, effectAnchor.rotation);
-
-        var renderer = go.GetComponent<Renderer>();
-        var mat = CreateBurstMaterial();
-        renderer.material = mat;
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-
-        var elapsed = 0f;
-        var duration = Mathf.Max(burstDuration, 0.05f);
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            var t = elapsed / duration;
-            go.transform.localScale = Vector3.one * Mathf.Lerp(burstStartScale, burstEndScale, t);
-
-            var alpha = burstColor.a * (1f - t);
-            var c = new Color(burstRgb.r, burstRgb.g, burstRgb.b, alpha);
-            mat.color = c;
-            if (mat.HasProperty(BaseColorId))
-                mat.SetColor(BaseColorId, c);
-
-            yield return null;
-        }
-
-        Destroy(go);
-        Destroy(mat);
-    }
-
-    static Material CreateBurstMaterial()
-    {
-        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-            ?? Shader.Find("Sprites/Default");
-        var mat = new Material(shader);
-        mat.SetFloat("_Surface", 1f);
-        mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        mat.SetInt("_ZWrite", 0);
-        mat.renderQueue = 3000;
-        return mat;
     }
 
     IEnumerator FadeToKind(StaffSummonKind kind, float tintStrength, Color lightColor, float lightIntensity, float duration)

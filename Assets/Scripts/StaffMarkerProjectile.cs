@@ -81,6 +81,8 @@ public class StaffMarkerProjectile : MonoBehaviour
         return null;
     }
 
+    public event System.Action<StaffSummonKind> SpellImpacted;
+
     public void Fire(StaffSummonKind kind)
     {
         if (_fireRoutine != null)
@@ -284,13 +286,16 @@ public class StaffMarkerProjectile : MonoBehaviour
         switch (kind)
         {
             case StaffSummonKind.InfinityEclipse:
-                eclipseStrike?.PlayStrike(impactPoint, impactNormal);
+                eclipseStrike?.PlayStrike(impactPoint, impactNormal, NotifyEclipseImpact);
                 break;
             case StaffSummonKind.SpiralAstral:
                 astralImplosion?.PlayImplosion(impactPoint);
+                SpellImpacted?.Invoke(kind);
                 break;
         }
     }
+
+    void NotifyEclipseImpact() => SpellImpacted?.Invoke(StaffSummonKind.InfinityEclipse);
 
     bool IsIgnoredCollider(Transform target)
     {

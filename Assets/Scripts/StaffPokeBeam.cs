@@ -65,8 +65,6 @@ public class StaffPokeBeam : MonoBehaviour
     Vector3 _lastTipPos;
     bool _hasLastTipPos;
     float _lastPokeTime = -999f;
-    float _lastAxialSpeed;
-    string _status = "Ready";
     AudioSource _fireAudio;
     Material _coreBoltMat;
     Material _haloBoltMat;
@@ -74,7 +72,6 @@ public class StaffPokeBeam : MonoBehaviour
     ParticleSystem _tipFlashPs;
     int _activeBoltCount;
 
-    public string DiagnosticLines => $"Poke: {_status}  axial:{_lastAxialSpeed:F1} m/s";
 
     void Awake()
     {
@@ -102,10 +99,9 @@ public class StaffPokeBeam : MonoBehaviour
         if (penTip == null)
             return;
 
-        if (SpellDrawSlowMotion.IsActive)
+        if (SpellDrawSlowMotion.IsActive || WaveDirector.Instance?.IsTutorialInputLocked == true)
         {
             _phase = PokePhase.Idle;
-            _status = "Drawing…";
             _lastTipPos = penTip.position;
             _hasLastTipPos = true;
             return;
@@ -129,20 +125,14 @@ public class StaffPokeBeam : MonoBehaviour
 
         var axial = Vector3.Dot(velocity, forward);
         var lateral = Vector3.ProjectOnPlane(velocity, forward).magnitude;
-        _lastAxialSpeed = axial;
 
         if (Time.time - _lastPokeTime < pokeCooldown)
         {
-            _status = "Cooldown";
             return;
         }
 
         if (!IsAxialDominant(axial, lateral))
-        {
-            if (_phase == PokePhase.Idle)
-                _status = "Ready";
             return;
-        }
 
         switch (_phase)
         {
@@ -152,11 +142,7 @@ public class StaffPokeBeam : MonoBehaviour
                     _phase = PokePhase.ThrustForward;
                     _forwardPhaseStart = Time.time;
                     _peakForwardSpeed = axial;
-                    _status = "Thrust…";
-                }
-                else
-                {
-                    _status = "Ready";
+                    ThrustStarted?.Invoke();
                 }
                 break;
 
@@ -167,7 +153,6 @@ public class StaffPokeBeam : MonoBehaviour
                 if (Time.time - _forwardPhaseStart > pokeWindow)
                 {
                     _phase = PokePhase.Idle;
-                    _status = "Ready";
                     break;
                 }
 
@@ -176,7 +161,6 @@ public class StaffPokeBeam : MonoBehaviour
                     FireBeam(forward, _peakForwardSpeed);
                     _phase = PokePhase.Idle;
                     _lastPokeTime = Time.time;
-                    _status = "Beam!";
                 }
 
                 break;
@@ -205,9 +189,12 @@ public class StaffPokeBeam : MonoBehaviour
         return penTip != null ? penTip.forward : transform.forward;
     }
 
+    public event System.Action<Collider> BeamHit;
+    public event System.Action ThrustStarted;
+
     void FireBeam(Vector3 forward, float peakForwardSpeed)
     {
-        if (SpellDrawSlowMotion.IsActive)
+        if (SpellDrawSlowMotion.IsActive || WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
 
         if (_activeBoltCount >= maxConcurrentBolts)
@@ -296,6 +283,17 @@ public class StaffPokeBeam : MonoBehaviour
         return false;
     }
 
+    public Vector3 ShaftBasePosition => shaftBase != null ? shaftBase.position : transform.position;
+    public Vector3 TipPosition => penTip != null ? penTip.position : transform.position + transform.forward * 0.5f;
+
+    public void PlaySpectralBolt(Vector3 origin, Vector3 target)
+    {
+        var offset = target - origin;
+        if (offset.sqrMagnitude < 0.001f)
+            return;
+        StartCoroutine(LightningBoltRoutineInternal(origin, offset.normalized, offset.magnitude, default, spectral: true));
+    }
+
     IEnumerator LightningBoltRoutine(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit)
     {
         _activeBoltCount++;
@@ -309,7 +307,7 @@ public class StaffPokeBeam : MonoBehaviour
         }
     }
 
-    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit)
+    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit, bool spectral = false)
     {
         direction.Normalize();
         var right = Vector3.Cross(direction, Vector3.up);
@@ -330,7 +328,22 @@ public class StaffPokeBeam : MonoBehaviour
         core.sharedMaterial = _coreBoltMat;
         halo.sharedMaterial = _haloBoltMat;
 
-        SpawnTipFlash(penTip != null ? penTip.position : origin, direction);
+        if (spectral)
+        {
+            StaffQuestVfxUtil.TintSpectral(go);
+            EnsureTipFlash();
+            if (_tipFlashPs != null)
+            {
+                var flash = Instantiate(_tipFlashPs, origin, Quaternion.LookRotation(direction));
+                StaffQuestVfxUtil.TintSpectral(flash.gameObject);
+                flash.Play(true);
+                Destroy(flash.gameObject, 0.25f);
+            }
+        }
+        else
+        {
+            SpawnTipFlash(penTip != null ? penTip.position : origin, direction);
+        }
 
         var headDistance = 0f;
         var travelDone = false;
@@ -357,6 +370,7 @@ public class StaffPokeBeam : MonoBehaviour
                 {
                     PlayHitSound(boltHit.hitPoint, length);
                     TryDamageSpider(boltHit.hitCollider, boltHit.hitPoint);
+                    BeamHit?.Invoke(boltHit.hitCollider);
                     hitSoundPlayed = true;
                 }
 
@@ -625,29 +639,5 @@ public class StaffPokeBeam : MonoBehaviour
         _tipFlashPs.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(direction));
         _tipFlashPs.Clear(true);
         _tipFlashPs.Play(true);
-    }
-
-    static Material CreateFallbackBeamMaterial()
-    {
-        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-            ?? Shader.Find("Sprites/Default");
-        var material = new Material(shader);
-        ApplyBloomFriendlyMaterial(material, new Color(1.8f, 3.2f, 5.5f, 1f));
-        return material;
-    }
-
-    static void ApplyBloomFriendlyMaterial(Material material, Color hdrColor)
-    {
-        if (material == null)
-            return;
-
-        if (material.HasProperty("_Surface"))
-            material.SetFloat("_Surface", 1f);
-        if (material.HasProperty("_Blend"))
-            material.SetFloat("_Blend", 1f);
-        if (material.HasProperty("_BaseColor"))
-            material.SetColor("_BaseColor", hdrColor);
-        else if (material.HasProperty("_Color"))
-            material.SetColor("_Color", hdrColor);
     }
 }

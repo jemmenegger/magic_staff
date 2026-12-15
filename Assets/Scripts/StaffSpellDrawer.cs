@@ -127,51 +127,13 @@ public class StaffSpellDrawer : MonoBehaviour
     TrailDrawState _appliedGradientState = (TrailDrawState)(-1);
     Coroutine _armRoutine;
     float _nextShapeCheckTime;
-    string _status = "Say \"Unveil\"";
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
-    public bool IsEclipseQueued => _queuedEnhancement == QueuedEnhancement.Eclipse || IsEclipseVoiceActive();
-    public bool IsAstralQueued => _queuedEnhancement == QueuedEnhancement.Astral || IsAstralVoiceActive();
-    public bool IsEnhanced => IsEclipseQueued || IsAstralQueued;
-    public bool AcceptsSpellVoice =>
-        IsDrawingArmed || IsEclipseVoiceActive() || IsAstralVoiceActive() || IsPendingShapeActive();
-
-    public string DiagnosticLines
-    {
-        get
-        {
-            if (requireVoiceArm && !IsComboActive())
-                return $"Spell: {_status}";
-
-            var remaining = requireVoiceArm ? Mathf.Max(0f, GetComboDeadline() - Time.time) : 0f;
-            var timer = requireVoiceArm ? $" ({remaining:F1}s)" : "";
-            var pending = _pendingShape switch
-            {
-                PendingShape.Infinity => " + ∞ waiting for voice",
-                PendingShape.Spiral => " + spiral waiting for voice",
-                _ => ""
-            };
-            var enhance = _queuedEnhancement switch
-            {
-                QueuedEnhancement.Eclipse => " + eclipse queued",
-                QueuedEnhancement.Astral => " + astral queued",
-                _ => ""
-            };
-            var eclipse = eclipseCooldown != null ? $"\n{eclipseCooldown.DiagnosticLines}" : "";
-            var astral = astralCooldown != null ? $"\n{astralCooldown.DiagnosticLines}" : "";
-            var crystal = crystalSpell != null ? $"\n{crystalSpell.DiagnosticLines}" : "";
-            return $"Spell: {_status}{timer}{pending}{enhance}\nTrail pts: {_points.Count}{eclipse}{astral}{crystal}";
-        }
-    }
-
     bool IsEclipseVoiceActive() => Time.time < _eclipseVoiceUntil;
     bool IsAstralVoiceActive() => Time.time < _astralVoiceUntil;
     bool IsPendingShapeActive() => _pendingShape != PendingShape.None && Time.time < _pendingShapeUntil;
     bool IsComboActive() =>
         IsDrawingArmed || IsPendingShapeActive() || IsEclipseVoiceActive() || IsAstralVoiceActive();
-
-    float GetComboDeadline() =>
-        Mathf.Max(_armedUntil, _pendingShapeUntil, _eclipseVoiceUntil, _astralVoiceUntil);
 
     void SyncArmedToCombo()
     {
@@ -236,9 +198,11 @@ public class StaffSpellDrawer : MonoBehaviour
 
     public void ArmDrawing(float seconds)
     {
+        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
+            return;
+
         ClearComboState();
         _armedUntil = Time.time + seconds;
-        _status = "Draw ∞ or spiral!";
         _points.Clear();
 
         if (_armRoutine != null)
@@ -255,6 +219,9 @@ public class StaffSpellDrawer : MonoBehaviour
 
     public void NotifyEclipseVoice()
     {
+        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
+            return;
+
         if (eclipseCooldown != null && !eclipseCooldown.IsReady)
             return;
 
@@ -263,9 +230,6 @@ public class StaffSpellDrawer : MonoBehaviour
         _astralVoiceUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.Eclipse;
         _trailDrawState = TrailDrawState.InfinityEclipse;
-        _status = IsPendingShapeActive() && _pendingShape == PendingShape.Infinity
-            ? "Eclipse heard!"
-            : "Eclipse heard — draw ∞!";
         crystalSpell?.NotifyEclipseQueued();
         eclipseCooldown?.NotifySpellQueued();
         ApplyTrailHintTint();
@@ -274,6 +238,9 @@ public class StaffSpellDrawer : MonoBehaviour
 
     public void NotifyAstralVoice()
     {
+        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
+            return;
+
         if (astralCooldown != null && !astralCooldown.IsReady)
             return;
 
@@ -282,18 +249,11 @@ public class StaffSpellDrawer : MonoBehaviour
         _eclipseVoiceUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.Astral;
         _trailDrawState = TrailDrawState.SpiralAstral;
-        _status = IsPendingShapeActive() && _pendingShape == PendingShape.Spiral
-            ? "Astral heard!"
-            : "Astral heard — draw spiral!";
         crystalSpell?.NotifyAstralQueued();
         astralCooldown?.NotifySpellQueued();
         ApplyTrailHintTint();
         TryCompleteCombo();
     }
-
-    public void SetEclipseQueued() => NotifyEclipseVoice();
-
-    public void SetAstralQueued() => NotifyAstralVoice();
 
     IEnumerator ArmDrawingRoutine()
     {
@@ -337,7 +297,6 @@ public class StaffSpellDrawer : MonoBehaviour
             }
 
             StopDrawingLoop();
-            _status = "Say \"Unveil\"";
             if (_trailSessionActive || _emitting)
                 EndTrailSession();
             else
@@ -445,8 +404,16 @@ public class StaffSpellDrawer : MonoBehaviour
 
         _points.Add(new TrailPoint { Position = world, Time = Time.time });
 
-        if (_emitting && _sparkles != null && Random.value < sparkleChance)
-            _sparkles.Emit(1);
+        if (_emitting)
+            EmitDrawingSparkle(_sparkles);
+    }
+
+    public float DrawingPointSpacing => minPointSpacing;
+
+    public void EmitDrawingSparkle(ParticleSystem particles)
+    {
+        if (particles != null && Random.value < sparkleChance)
+            particles.Emit(1);
     }
 
     void CullOldPoints()
@@ -526,12 +493,6 @@ public class StaffSpellDrawer : MonoBehaviour
         _points.Clear();
         EndTrailSession();
         _lastRecognizeTime = Time.time;
-        _status = shape switch
-        {
-            PendingShape.Infinity => "∞ ready — say \"eclipse\"!",
-            PendingShape.Spiral => "Spiral ready — say \"astral\" or \"astro\"!",
-            _ => "Say spell name!"
-        };
     }
 
     void TryCompleteCombo()
@@ -542,19 +503,16 @@ public class StaffSpellDrawer : MonoBehaviour
             FinishCombo(StaffSummonKind.SpiralAstral);
     }
 
+    public event System.Action<StaffSummonKind> ComboCompleted;
+
     void FinishCombo(StaffSummonKind kind)
     {
         StopDrawingLoop();
         CompleteSummon(kind);
         _lastRecognizeTime = Time.time;
-        _status = kind switch
-        {
-            StaffSummonKind.InfinityEclipse => "Eclipse cast!",
-            StaffSummonKind.SpiralAstral => "Astral cast!",
-            _ => "Spell cast!"
-        };
         ClearComboState();
         SpellDrawSlowMotion.SetActive(false);
+        ComboCompleted?.Invoke(kind);
     }
 
     void UpdateComboTimeouts()
@@ -603,6 +561,12 @@ public class StaffSpellDrawer : MonoBehaviour
         ApplyTrailSessionLook(_trailDrawState);
     }
 
+    public void CancelForTutorialNarration()
+    {
+        if (IsComboActive())
+            CancelFailedSummon("Listening to the Head Wizard");
+    }
+
     void CancelFailedSummon(string reason)
     {
         PlayCancelSound();
@@ -611,7 +575,6 @@ public class StaffSpellDrawer : MonoBehaviour
         crystalSpell?.NotifySpellCancelled();
         ClearComboState();
         _lastRecognizeTime = Time.time;
-        _status = "Spell fizzled";
         SpellDrawSlowMotion.SetActive(false);
 #if UNITY_EDITOR
         Debug.Log($"StaffSpellDrawer: summon cancelled — {reason}", this);
@@ -657,9 +620,26 @@ public class StaffSpellDrawer : MonoBehaviour
         var root = new GameObject("SpellMagicLine");
         root.transform.SetParent(penTip, false);
 
-        _trail = CreateTrail(root.transform);
-        _sparkles = CreateSparkles(root.transform);
+        _trail = CreateTrail(root.transform, _lineMaterial);
+        _sparkles = CreateSparkles(root.transform, _sparkleMaterial);
         ApplyTrailSessionLook(_trailDrawState);
+    }
+
+    public (TrailRenderer trail, ParticleSystem sparkles) CreateSpectralDrawing(Transform tip, float scale)
+    {
+        if (_lineMaterial == null || _sparkleMaterial == null)
+            return default;
+
+        var trail = CreateTrail(tip, _lineMaterial);
+        var sparkles = CreateSparkles(tip, _sparkleMaterial);
+        trail.widthMultiplier = lineWidth * scale;
+        trail.minVertexDistance = minVertexDistance * scale;
+        trail.colorGradient = BuildLineGradient(TrailDrawState.Default, trailAlpha);
+        ApplySparkleLook(sparkles, TrailDrawState.Default);
+        var main = sparkles.main;
+        main.startSize = sparkleSize * scale;
+        StaffQuestVfxUtil.TintSpectral(tip.gameObject);
+        return (trail, sparkles);
     }
 
     void CacheLineGradients()
@@ -709,7 +689,7 @@ public class StaffSpellDrawer : MonoBehaviour
         ClearVisuals();
     }
 
-    TrailRenderer CreateTrail(Transform parent)
+    TrailRenderer CreateTrail(Transform parent, Material lineMaterial)
     {
         var go = new GameObject("MagicLine");
         go.transform.SetParent(parent, false);
@@ -723,14 +703,14 @@ public class StaffSpellDrawer : MonoBehaviour
         trail.numCornerVertices = 4;
         trail.alignment = LineAlignment.View;
         trail.textureMode = LineTextureMode.Stretch;
-        trail.material = _lineMaterial;
+        trail.sharedMaterial = lineMaterial;
         trail.widthCurve = AnimationCurve.Constant(0f, 1f, 1f);
         trail.time = trailLifetime;
         trail.minVertexDistance = minVertexDistance;
         return trail;
     }
 
-    ParticleSystem CreateSparkles(Transform parent)
+    ParticleSystem CreateSparkles(Transform parent, Material sparkleMaterial)
     {
         var go = new GameObject("MagicLineSparkles");
         go.transform.SetParent(parent, false);
@@ -767,7 +747,7 @@ public class StaffSpellDrawer : MonoBehaviour
         colorOverLifetime.color = fade;
 
         var renderer = go.GetComponent<ParticleSystemRenderer>();
-        StaffQuestVfxUtil.ConfigureParticleRenderer(ps, _sparkleMaterial);
+        StaffQuestVfxUtil.ConfigureParticleRenderer(ps, sparkleMaterial);
 
         return ps;
     }
@@ -804,13 +784,18 @@ public class StaffSpellDrawer : MonoBehaviour
         if (_sparkles == null)
             return;
 
-        var main = _sparkles.main;
+        ApplySparkleLook(_sparkles, state);
+    }
+
+    void ApplySparkleLook(ParticleSystem particles, TrailDrawState state)
+    {
+        var main = particles.main;
         main.startLifetime = Mathf.Min(0.55f, trailLifetime * 0.12f);
         main.startSize = sparkleSize;
         main.maxParticles = sparkleMaxParticles;
 
         var sparkleColors = ColorsForState(state, 1f);
-        var colorOverLifetime = _sparkles.colorOverLifetime;
+        var colorOverLifetime = particles.colorOverLifetime;
         colorOverLifetime.enabled = true;
         var fade = new Gradient();
         fade.SetKeys(

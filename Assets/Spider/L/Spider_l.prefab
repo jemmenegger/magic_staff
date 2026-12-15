@@ -624,7 +624,7 @@ MonoBehaviour:
   - {fileID: 8300000, guid: ff36e6094c840184485b583113363e67, type: 3}
   - {fileID: 8300000, guid: 6089a4dc368e3a14c84ff7ba42b9b7cf, type: 3}
   impactVolume: 0.95
-  impactMinDistance: 1.2
+  impactMinDistance: 1.5
   impactMaxDistance: 48
   impactFarBoost: 1.55
   playerImpactMix: 0.48

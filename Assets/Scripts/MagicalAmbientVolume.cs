@@ -259,33 +259,6 @@ public class MagicalAmbientVolume : MonoBehaviour
             ps.Play(true);
     }
 
-    void ConfigureParticleSystem(ParticleSystem ps, Material templateMaterial)
-    {
-        DisableBrokenVelocityModule(ps);
-
-        var renderer = ps.GetComponent<ParticleSystemRenderer>();
-        if (renderer == null)
-            return;
-
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.minParticleSize = 0f;
-        renderer.maxParticleSize = 12f;
-        renderer.sortMode = ParticleSystemSortMode.Distance;
-
-        if (templateMaterial != null)
-        {
-            var mat = new Material(templateMaterial);
-            StaffQuestVfxUtil.ConfigureParticleRenderer(ps, mat, ResolveDotTexture());
-        }
-        else
-        {
-            ConfigureSceneParticle(ps);
-        }
-
-        if (!ps.isPlaying)
-            ps.Play(true);
-    }
-
     void BuildVolume()
     {
         EnsureMaterials();

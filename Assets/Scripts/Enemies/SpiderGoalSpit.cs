@@ -54,7 +54,7 @@ public class SpiderGoalSpit : MonoBehaviour
     [Header("Impact")]
     [SerializeField] AudioClip[] impactClips;
     [SerializeField] float impactVolume = 0.95f;
-    [SerializeField] float impactMinDistance = 1.2f;
+    [SerializeField] float impactMinDistance = 1.5f;
     [SerializeField] float impactMaxDistance = 48f;
     [Tooltip("Extra volume at long range so hits on the distant crystal stay audible.")]
     [SerializeField] float impactFarBoost = 1.55f;

@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.UI;
 
 /// <summary>
 /// Staff — RTouch while cameras see the controller. In grabbable mode one hand
@@ -17,8 +16,26 @@ public class StaffPoseDriver : MonoBehaviour
     [SerializeField] float anchorLearnRadius = 0.15f;
     [SerializeField] float switchHysteresis = 0.04f;
     [SerializeField] float releaseRadius = 0.11f;
-    [SerializeField] Text diagnosticsText;
-    [SerializeField] float diagnosticsRefreshInterval = 0.25f;
+
+    static readonly OVRSkeleton.BoneId[] MiddleContact =
+    {
+        OVRSkeleton.BoneId.Hand_Middle1,
+        OVRSkeleton.BoneId.XRHand_MiddleProximal,
+        OVRSkeleton.BoneId.XRHand_MiddleMetacarpal,
+    };
+
+    static readonly OVRSkeleton.BoneId[] RingContact =
+    {
+        OVRSkeleton.BoneId.Hand_Ring1,
+        OVRSkeleton.BoneId.XRHand_RingProximal,
+        OVRSkeleton.BoneId.XRHand_RingMetacarpal,
+    };
+
+    static readonly OVRSkeleton.BoneId[] IndexContact =
+    {
+        OVRSkeleton.BoneId.Hand_Index1,
+        OVRSkeleton.BoneId.XRHand_IndexProximal,
+    };
 
     struct HandBinding
     {
@@ -41,16 +58,10 @@ public class StaffPoseDriver : MonoBehaviour
     DriverHand _activeDriver;
     DriverHand _previousDriver;
     bool _wasControllerTracked;
-    string _holdReason = "none";
 
     Pose _staffPose;
     bool _hasStaffPose;
     Vector3 _smoothVelocity;
-    string _staffSource = "None";
-    float _nextDiagnosticsRefresh;
-    StaffSpellDrawer _spellDrawer;
-    StaffPokeBeam _pokeBeam;
-    StaffVoiceSummon _voiceSummon;
 
     void Awake()
     {
@@ -68,9 +79,6 @@ public class StaffPoseDriver : MonoBehaviour
         transform.SetParent(_staffVisual, false);
         BindHands();
         EnsureShaftLineMarkers();
-        _spellDrawer = GetComponent<StaffSpellDrawer>();
-        _pokeBeam = GetComponent<StaffPokeBeam>();
-        _voiceSummon = GetComponent<StaffVoiceSummon>();
     }
 
     void EnsureShaftLineMarkers()
@@ -100,6 +108,35 @@ public class StaffPoseDriver : MonoBehaviour
     void Start()
     {
         StaffVrVisualCleanup.Apply();
+        CheckAudioListener();
+    }
+
+    void CheckAudioListener()
+    {
+        int activeListeners = 0;
+        foreach (var listener in FindObjectsByType<AudioListener>())
+        {
+            if (listener.isActiveAndEnabled)
+                activeListeners++;
+        }
+
+        if (activeListeners == 0)
+        {
+            var rig = _trackingSpace.GetComponentInParent<OVRCameraRig>();
+            var head = rig != null ? rig.centerEyeAnchor : null;
+            if (head != null)
+            {
+                var listener = head.GetComponent<AudioListener>();
+                if (listener == null)
+                    listener = head.gameObject.AddComponent<AudioListener>();
+                listener.enabled = true;
+                activeListeners = 1;
+            }
+        }
+
+        Debug.Log($"MageStaffVR Audio: listeners={activeListeners}, volume={AudioListener.volume}, "
+            + $"paused={AudioListener.pause}, spatializer={AudioSettings.GetSpatializerPluginName()}, "
+            + $"rate={AudioSettings.outputSampleRate}", this);
     }
 
     void BindHands()
@@ -123,19 +160,12 @@ public class StaffPoseDriver : MonoBehaviour
                 _right = binding;
         }
 
-        StaffVrVisualCleanup.Apply();
     }
 
     void LateUpdate()
     {
         UpdateOpticalHands();
         UpdateStaff();
-        WriteDiagnostics();
-    }
-
-    public void BindDiagnosticsText(Text text)
-    {
-        diagnosticsText = text;
     }
 
     void UpdateOpticalHands()
@@ -166,7 +196,7 @@ public class StaffPoseDriver : MonoBehaviour
         if (controllerTracked)
         {
             _activeDriver = DriverHand.None;
-            DriveStaff(GetWorldPose(OVRInput.Controller.RTouch), "Controller");
+            DriveStaff(GetWorldPose(OVRInput.Controller.RTouch));
             TryLearnGripAnchors(leftOk, rightOk, leftWorld, rightWorld);
             _wasControllerTracked = true;
             return;
@@ -186,19 +216,16 @@ public class StaffPoseDriver : MonoBehaviour
 
             if (TrySingleHandPose(_activeDriver, contact, out var grabbablePose))
             {
-                DriveStaff(grabbablePose, _activeDriver == DriverHand.Left ? "Grabbable (L)" : "Grabbable (R)");
+                DriveStaff(grabbablePose);
                 _previousDriver = _activeDriver;
                 return;
             }
         }
 
-        _holdReason = _activeDriver == DriverHand.None
-            ? "no hand on shaft"
-            : "driver contact lost";
         _previousDriver = DriverHand.None;
 
         if (_hasStaffPose)
-            DriveStaff(_staffPose, "Frozen");
+            DriveStaff(_staffPose);
     }
 
     void PickInitialDriver(bool leftOk, bool rightOk, Vector3 leftWorld, Vector3 rightWorld)
@@ -341,9 +368,8 @@ public class StaffPoseDriver : MonoBehaviour
         }
     }
 
-    void DriveStaff(Pose target, string source)
+    void DriveStaff(Pose target)
     {
-        _staffSource = source;
         _staffPose = target;
         _hasStaffPose = true;
 
@@ -361,17 +387,9 @@ public class StaffPoseDriver : MonoBehaviour
 
         if (binding.Skeleton != null && binding.Skeleton.IsInitialized)
         {
-            var middle = FindBone(binding.Skeleton,
-                OVRSkeleton.BoneId.Hand_Middle1,
-                OVRSkeleton.BoneId.XRHand_MiddleProximal,
-                OVRSkeleton.BoneId.XRHand_MiddleMetacarpal);
-            var ring = FindBone(binding.Skeleton,
-                OVRSkeleton.BoneId.Hand_Ring1,
-                OVRSkeleton.BoneId.XRHand_RingProximal,
-                OVRSkeleton.BoneId.XRHand_RingMetacarpal);
-            var index = FindBone(binding.Skeleton,
-                OVRSkeleton.BoneId.Hand_Index1,
-                OVRSkeleton.BoneId.XRHand_IndexProximal);
+            var middle = FindBone(binding.Skeleton, MiddleContact);
+            var ring = FindBone(binding.Skeleton, RingContact);
+            var index = FindBone(binding.Skeleton, IndexContact);
 
             if (middle != null && ring != null)
             {
@@ -420,18 +438,9 @@ public class StaffPoseDriver : MonoBehaviour
         return a + ab * t;
     }
 
-    float DistanceToShaft(Vector3 worldPoint)
-    {
-        GetShaftSegment(out var a, out var b);
-        var ab = b - a;
-        if (ab.sqrMagnitude < 1e-6f)
-            return Vector3.Distance(worldPoint, a);
+    float DistanceToShaft(Vector3 worldPoint) => Vector3.Distance(worldPoint, ProjectOntoShaft(worldPoint));
 
-        var t = Mathf.Clamp01(Vector3.Dot(worldPoint - a, ab) / ab.sqrMagnitude);
-        return Vector3.Distance(worldPoint, a + ab * t);
-    }
-
-    static Transform FindBone(OVRSkeleton skeleton, params OVRSkeleton.BoneId[] ids)
+    static Transform FindBone(OVRSkeleton skeleton, OVRSkeleton.BoneId[] ids)
     {
         foreach (var bone in skeleton.Bones)
         {
@@ -466,43 +475,5 @@ public class StaffPoseDriver : MonoBehaviour
         return new Pose(
             _trackingSpace.TransformPoint(OVRInput.GetLocalControllerPosition(device)),
             _trackingSpace.rotation * OVRInput.GetLocalControllerRotation(device));
-    }
-
-    void WriteDiagnostics()
-    {
-        if (diagnosticsText == null)
-            return;
-
-        if (Time.unscaledTime < _nextDiagnosticsRefresh)
-            return;
-
-        _nextDiagnosticsRefresh = Time.unscaledTime + diagnosticsRefreshInterval;
-
-        var driverLabel = _activeDriver switch
-        {
-            DriverHand.Left => "L",
-            DriverHand.Right => "R",
-            _ => "-"
-        };
-
-        diagnosticsText.text =
-            $"Active input: {OVRInput.GetActiveController()}\n" +
-            $"Staff: {_staffSource}\n" +
-            $"RTouch camera: {ControllerSeenByCameras()}  Driver: {driverLabel}\n" +
-            $"Anchors L:{_leftAnchorValid} R:{_rightAnchorValid}\n" +
-            (_staffSource == "Frozen" ? $"Frozen because: {_holdReason}\n" : "") +
-            GetSpellDiagnosticLines();
-    }
-
-    string GetSpellDiagnosticLines()
-    {
-        var lines = "";
-        if (_spellDrawer != null)
-            lines += _spellDrawer.DiagnosticLines + "\n";
-        if (_pokeBeam != null)
-            lines += _pokeBeam.DiagnosticLines + "\n";
-        if (_voiceSummon != null)
-            lines += _voiceSummon.DiagnosticLines;
-        return lines.TrimEnd();
     }
 }

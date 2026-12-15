@@ -71,10 +71,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip[] strikeClips;
-    [Tooltip("Optional extra crack on ground impact (usually leave silent — strike plays when the bolt appears).")]
-    [SerializeField] AudioClip[] impactClips;
-    [SerializeField] float strikeVolume = 0.3f;
-    [SerializeField] float impactVolume = 0.55f;
+    [SerializeField] float strikeVolume = 0.20f;
     [Tooltip("When on, strike/impact play as 2D global audio instead of at the hit point.")]
     [SerializeField] bool useGlobalStrikeAudio = true;
 
@@ -107,23 +104,27 @@ public class StaffEclipseLightningStrike : MonoBehaviour
 
         EnsureMaterials();
         PreloadClips(strikeClips);
-        PreloadClips(impactClips);
     }
 
-    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal)
+    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded = null)
     {
         if (_activeStrikes >= maxConcurrentStrikes)
             return;
 
-        StartCoroutine(StrikeRoutine(impactPoint, impactNormal));
+        StartCoroutine(StrikeRoutine(impactPoint, impactNormal, onBoltLanded));
     }
 
-    IEnumerator StrikeRoutine(Vector3 impactPoint, Vector3 impactNormal)
+    public void PlaySpectralStrike(Vector3 impactPoint)
+    {
+        StartCoroutine(StrikeRoutineInternal(impactPoint, Vector3.up, spectral: true));
+    }
+
+    IEnumerator StrikeRoutine(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded)
     {
         _activeStrikes++;
         try
         {
-            yield return StrikeRoutineInternal(impactPoint, impactNormal);
+            yield return StrikeRoutineInternal(impactPoint, impactNormal, onBoltLanded: onBoltLanded);
         }
         finally
         {
@@ -131,14 +132,24 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         }
     }
 
-    IEnumerator StrikeRoutineInternal(Vector3 impactPoint, Vector3 impactNormal)
+    IEnumerator StrikeRoutineInternal(Vector3 impactPoint, Vector3 impactNormal, bool spectral = false,
+        System.Action onBoltLanded = null)
     {
         EnsureMaterials();
 
         var normal = impactNormal.sqrMagnitude > 1e-6f ? impactNormal.normalized : Vector3.up;
-        var groundPoint = snapImpactToGround ? SnapImpactToGround(impactPoint, normal) : impactPoint;
-        normal = groundPoint != impactPoint && snapImpactToGround ? Vector3.up : normal;
-        impactPoint = groundPoint;
+        if (SpiderGroundQuery.TrySampleTerrainHeight(impactPoint, out var terrainPoint))
+        {
+            impactPoint = terrainPoint;
+            normal = Vector3.up;
+        }
+        else if (snapImpactToGround)
+        {
+            var groundPoint = SnapImpactToGround(impactPoint, normal);
+            if (groundPoint != impactPoint)
+                normal = Vector3.up;
+            impactPoint = groundPoint;
+        }
 
         var skyOrigin = impactPoint + Vector3.up * strikeHeight;
         var direction = (impactPoint - skyOrigin).normalized;
@@ -163,11 +174,19 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         var flarePs = CreateTopFlare(null, skyOrigin, -direction);
         var sparkPs = CreateImpactSparks(null, impactPoint, normal);
 
+        if (spectral)
+        {
+            StaffQuestVfxUtil.TintSpectral(boltRoot);
+            StaffQuestVfxUtil.TintSpectral(flarePs.gameObject);
+            StaffQuestVfxUtil.TintSpectral(sparkPs.gameObject);
+        }
+
         flarePs.Play(true);
         Destroy(flarePs.gameObject, 0.35f);
 
-        PlayStrikeSound();
-        TriggerGroundImpact(impactPoint, normal, sparkPs);
+        if (!spectral)
+            PlayStrikeSound();
+        TriggerGroundImpact(impactPoint, normal, sparkPs, spectral);
 
         var headDistance = 0f;
         var travelDone = false;
@@ -205,6 +224,8 @@ public class StaffEclipseLightningStrike : MonoBehaviour
                 UpdateBoltLine(core, finalPath, headDistance, coreWidth, coreColor, 1f);
                 UpdateBoltLine(halo, finalPath, headDistance, haloWidth, haloColor, 0.95f);
 
+                if (travelDone)
+                    onBoltLanded?.Invoke();
                 yield return null;
                 continue;
             }
@@ -241,7 +262,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         Destroy(boltRoot);
     }
 
-    void TriggerGroundImpact(Vector3 impactPoint, Vector3 normal, ParticleSystem sparkPs)
+    void TriggerGroundImpact(Vector3 impactPoint, Vector3 normal, ParticleSystem sparkPs, bool spectral)
     {
         if (sparkPs != null)
         {
@@ -249,11 +270,13 @@ public class StaffEclipseLightningStrike : MonoBehaviour
             Destroy(sparkPs.gameObject, 0.7f);
         }
 
-        lightningPostFx ??= StaffLightningPostFX.Instance;
-        lightningPostFx?.PulseLightning();
-
-        KillSpidersInRadius(impactPoint);
-        SpawnGroundImpactFx(impactPoint, normal);
+        if (!spectral)
+        {
+            lightningPostFx ??= StaffLightningPostFX.Instance;
+            lightningPostFx?.PulseLightning();
+            KillSpidersInRadius(impactPoint);
+        }
+        SpawnGroundImpactFx(impactPoint, normal, spectral);
     }
 
     float ResolveBoltTravelSpeed(float pathLength)
@@ -265,7 +288,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         return Mathf.Max(boltTravelSpeed, cappedSpeed);
     }
 
-    void SpawnGroundImpactFx(Vector3 impactPoint, Vector3 normal)
+    void SpawnGroundImpactFx(Vector3 impactPoint, Vector3 normal, bool spectral)
     {
         var impactRoot = new GameObject("EclipseImpactFx");
         impactRoot.transform.position = impactPoint;
@@ -278,11 +301,14 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         var groundStem = CreateGroundImpactStem(impactRoot.transform, impactPoint, normal);
         var flashLight = CreateFlashLight(impactRoot.transform, impactPoint);
 
+        if (spectral)
+            StaffQuestVfxUtil.TintSpectral(impactRoot);
+
         if (floorGlow != null)
             floorGlow.Play(true);
         StartCoroutine(FadeFloorSpikesRoutine(floorSpikes, groundStem));
         StartCoroutine(FadeLightRoutine(flashLight));
-        StartCoroutine(FadeScorchRoutine(scorch, impactRoot));
+        StartCoroutine(FadeScorchRoutine(scorch, impactRoot, spectral));
     }
 
     IEnumerator FadeLightRoutine(Light light)
@@ -302,7 +328,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         light.intensity = 0f;
     }
 
-    IEnumerator FadeScorchRoutine(GameObject scorch, GameObject impactRoot)
+    IEnumerator FadeScorchRoutine(GameObject scorch, GameObject impactRoot, bool spectral)
     {
         if (scorch == null)
         {
@@ -320,12 +346,20 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         }
 
         var mat = renderer.material;
+        if (spectral)
+        {
+            string property = mat.HasProperty("_BaseColor") ? "_BaseColor" : "_Color";
+            if (mat.HasProperty(property))
+                mat.SetColor(property, StaffQuestVfxUtil.SpectralColor(mat.GetColor(property)));
+            renderer.SetPropertyBlock(null);
+        }
+
         var elapsed = 0f;
         while (elapsed < scorchLifetime)
         {
             elapsed += Time.deltaTime;
             var t = elapsed / scorchLifetime;
-            var alpha = Mathf.Lerp(0.28f, 0f, t * t);
+            var alpha = Mathf.Lerp(spectral ? 0.1456f : 0.28f, 0f, t * t);
             ApplyScorchAlpha(mat, alpha);
             yield return null;
         }
@@ -759,11 +793,6 @@ public class StaffEclipseLightningStrike : MonoBehaviour
     void PlayStrikeSound()
     {
         PlayStrikeClip(strikeClips, strikeVolume);
-    }
-
-    void PlayImpactSound()
-    {
-        PlayStrikeClip(impactClips, impactVolume);
     }
 
     void EnsureGlobalStrikeAudio()

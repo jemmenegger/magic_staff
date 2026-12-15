@@ -37,7 +37,7 @@ public class StaffAstralImplosion : MonoBehaviour
 
     [Header("Timing")]
     [SerializeField] float pullDuration = 1f;
-    [SerializeField] float holdDuration = 5f;
+    [SerializeField] float holdDuration = 3f;
     [SerializeField] int maxConcurrentEffects = 1;
 
     [Header("Motion")]
@@ -55,7 +55,7 @@ public class StaffAstralImplosion : MonoBehaviour
     [SerializeField] float auraVisualRadius = 6.8f;
     [SerializeField] float coreVoidRadius = 1.35f;
     [SerializeField] float accretionRingRadius = 4.2f;
-    [SerializeField] float auraLifetime = 6f;
+    [SerializeField] float auraLifetime = 4f;
     [SerializeField] Color auraColor = new(0.03f, 0.02f, 0.08f, 0.88f);
     [SerializeField] Color accretionColor = new(3.2f, 0.75f, 0.35f, 1f);
     [SerializeField] float darkLightIntensity = 5.5f;
@@ -65,13 +65,11 @@ public class StaffAstralImplosion : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip[] damageTickClips = System.Array.Empty<AudioClip>();
-    [SerializeField, Range(0f, 1f)] float damageTickVolume = 0.65f;
+    [SerializeField, Range(0f, 1f)] float damageTickVolume = 0.325f;
     [SerializeField] AudioClip outerSpaceClip;
-    [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.55f;
-    [SerializeField] float outerSpaceFadeInSeconds = 1.65f;
-    [SerializeField] float outerSpaceFadeOutSeconds = 2.025f;
-    [Tooltip("When on, plays as 2D global audio (same as Eclipse lightning strike).")]
-    [SerializeField] bool useGlobalAudio = true;
+    [SerializeField] [Range(0f, 1f)] float outerSpaceVolume = 0.275f;
+    [SerializeField] float outerSpaceFadeInSeconds = 1.1f;
+    [SerializeField] float outerSpaceFadeOutSeconds = 1.35f;
     [SerializeField] float outerSpaceMinDistance = 2f;
     [SerializeField] float outerSpaceMaxDistance = 24f;
 
@@ -79,7 +77,6 @@ public class StaffAstralImplosion : MonoBehaviour
     Material _rimMat;
     Material _voidMat;
     AudioSource _outerSpaceSource;
-    AudioSource _damageTickSource;
     Coroutine _outerSpaceRoutine;
     bool _outerSpaceHoldActive;
     int _activeEffects;
@@ -88,6 +85,12 @@ public class StaffAstralImplosion : MonoBehaviour
     void Awake()
     {
         Warmup();
+    }
+
+    void OnDestroy()
+    {
+        if (_outerSpaceSource != null)
+            Destroy(_outerSpaceSource.gameObject);
     }
 
     public void Warmup()
@@ -113,6 +116,7 @@ public class StaffAstralImplosion : MonoBehaviour
         if (outerSpaceClip != null)
         {
             EnsureOuterSpaceAudio();
+            _outerSpaceSource.transform.position = ground;
             _outerSpaceSource.clip = outerSpaceClip;
             _outerSpaceSource.volume = 0f;
             _outerSpaceSource.Play();
@@ -131,6 +135,13 @@ public class StaffAstralImplosion : MonoBehaviour
         StartCoroutine(ImplosionRoutine(center));
     }
 
+    public void PlaySpectralImplosion(Vector3 center)
+    {
+        var aura = CreateAuraVisual(SnapToGround(center));
+        StaffQuestVfxUtil.TintSpectral(aura);
+        Destroy(aura, auraLifetime);
+    }
+
     IEnumerator ImplosionRoutine(Vector3 center)
     {
         _activeEffects++;
@@ -141,7 +152,7 @@ public class StaffAstralImplosion : MonoBehaviour
             yield return null;
 
             auraRoot = CreateAuraVisual(center);
-            PlayOuterSpaceAudio();
+            PlayOuterSpaceAudio(center);
 
             var pulled = GatherSpiders(center);
             SuspendSpiders(pulled);
@@ -200,6 +211,7 @@ public class StaffAstralImplosion : MonoBehaviour
 
     void ApplyDamageTick(Vector3 center)
     {
+        SpiderSpawnFx.Instance?.PlayGroundDust(center);
         var spiders = SpiderEnemy.AllActive;
         for (int i = 0; i < spiders.Count; i++)
         {
@@ -215,8 +227,8 @@ public class StaffAstralImplosion : MonoBehaviour
         if (damageTickClips.Length > 0)
         {
             var clip = damageTickClips[Random.Range(0, damageTickClips.Length)];
-            if (clip != null)
-                _damageTickSource.PlayOneShot(clip, damageTickVolume);
+            StaffSpatialSfxPool.TryPlay(clip, center, damageTickVolume, outerSpaceMinDistance,
+                outerSpaceMaxDistance, Vector2.one, StaffSpatialSfxPool.Category.Combat, rolloff: AudioRolloffMode.Linear);
         }
     }
 
@@ -231,6 +243,9 @@ public class StaffAstralImplosion : MonoBehaviour
 
     Vector3 SnapToGround(Vector3 point)
     {
+        if (SpiderGroundQuery.TrySampleTerrainHeight(point, out var ground))
+            return ground + Vector3.up * groundOffset;
+
         var origin = point + Vector3.up * 2f;
         if (Physics.Raycast(origin, Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore))
             return hit.point + Vector3.up * groundOffset;
@@ -775,20 +790,14 @@ public class StaffAstralImplosion : MonoBehaviour
         if (_outerSpaceSource != null)
             return;
 
-        _outerSpaceSource = gameObject.AddComponent<AudioSource>();
+        _outerSpaceSource = new GameObject("Astral Ground Rumble").AddComponent<AudioSource>();
         _outerSpaceSource.playOnAwake = false;
         _outerSpaceSource.loop = true;
         _outerSpaceSource.priority = 32;
         _outerSpaceSource.dopplerLevel = 0f;
 
-        if (useGlobalAudio)
-        {
-            _outerSpaceSource.spatialBlend = 0f;
-            _outerSpaceSource.spatialize = false;
-            return;
-        }
-
         _outerSpaceSource.spatialBlend = 1f;
+        _outerSpaceSource.spatialize = true;
         _outerSpaceSource.rolloffMode = AudioRolloffMode.Linear;
         _outerSpaceSource.minDistance = outerSpaceMinDistance;
         _outerSpaceSource.maxDistance = outerSpaceMaxDistance;
@@ -799,13 +808,6 @@ public class StaffAstralImplosion : MonoBehaviour
         if (outerSpaceClip != null && outerSpaceClip.loadState != AudioDataLoadState.Loaded)
             outerSpaceClip.LoadAudioData();
 
-        if (damageTickClips.Length > 0)
-        {
-            _damageTickSource = gameObject.AddComponent<AudioSource>();
-            _damageTickSource.playOnAwake = false;
-            _damageTickSource.spatialBlend = 0f;
-        }
-
         foreach (var clip in damageTickClips)
         {
             if (clip != null && clip.loadState != AudioDataLoadState.Loaded)
@@ -813,12 +815,13 @@ public class StaffAstralImplosion : MonoBehaviour
         }
     }
 
-    void PlayOuterSpaceAudio()
+    void PlayOuterSpaceAudio(Vector3 center)
     {
         if (outerSpaceClip == null)
             return;
 
         EnsureOuterSpaceAudio();
+        _outerSpaceSource.transform.position = center;
 
         if (_outerSpaceRoutine != null)
             StopCoroutine(_outerSpaceRoutine);

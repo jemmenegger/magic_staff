@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Text.RegularExpressions;
 using Meta.WitAi;
 using Meta.WitAi.Configuration;
 using Meta.WitAi.Data.Configuration;
@@ -18,6 +19,11 @@ using UnityEngine;
 /// </summary>
 public class StaffVoiceSummon : MonoBehaviour
 {
+    // Accept sequences made entirely of commands, since the narrator says them in sentences.
+    static readonly Regex ReminderCommands = new(
+        @"\A\s*(?:(?<command>begin|unveil|eclipse(?:\s+of\s+the\s+seven\s+skies)?|(?:astral|astro)(?:\s+implosion)?)(?=$|[\s,.!?])[\s,.!?]*)+\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     [Header("References")]
     [SerializeField] AppVoiceExperience voiceExperience;
     [SerializeField] WitConfiguration witConfiguration;
@@ -47,22 +53,16 @@ public class StaffVoiceSummon : MonoBehaviour
     [Header("Voice SDK")]
     [SerializeField] bool usePlatformServices = false;
 
-    [Header("Testing without voice")]
-    [SerializeField] bool allowLeftControllerXTest = true;
-    [SerializeField] bool allowLeftControllerYTest = true;
-    [SerializeField] bool allowRightControllerYTest = true;
-    [SerializeField] bool allowRightControllerXTest = true;
-
-    string _status = "Voice not ready";
-    string _lastHeard = "";
-    string _lastIntent = "";
-    string _lastVoiceAction = "—";
     float _reactivateAt;
     float _lastArmTime = -999f;
     float _lastBeginTime = -999f;
     float _lastEclipseTime = -999f;
     float _lastAstralTime = -999f;
     bool _beginTriggered;
+    bool _tutorialNarration;
+    bool _voiceReady;
+    WaveStoryVoiceLines _narrator;
+    public event System.Action SpellInputAccepted;
     Coroutine _bootCoroutine;
     string[] _beginIntentList;
     string[] _beginKeywordList;
@@ -72,18 +72,6 @@ public class StaffVoiceSummon : MonoBehaviour
     string[] _eclipseKeywordList;
     string[] _astralIntentList;
     string[] _astralKeywordList;
-
-    public string MicStatusLine => $"Voice: {_status}";
-    public string LastHeardDisplay => string.IsNullOrEmpty(_lastHeard) ? "—" : _lastHeard;
-    public string LastIntentDisplay => string.IsNullOrEmpty(_lastIntent) ? "—" : _lastIntent;
-    public string LastVoiceAction => _lastVoiceAction;
-    public bool IsMicListening => voiceExperience != null && voiceExperience.Active;
-
-    public string DiagnosticLines =>
-        MicStatusLine +
-        (string.IsNullOrEmpty(_lastHeard) ? "" : $"\nHeard: {_lastHeard}") +
-        (string.IsNullOrEmpty(_lastIntent) ? "" : $"\nIntent: {_lastIntent}") +
-        $"\nAction: {_lastVoiceAction}";
 
     void Awake()
     {
@@ -104,6 +92,7 @@ public class StaffVoiceSummon : MonoBehaviour
 
     void Start()
     {
+        _narrator = FindAnyObjectByType<WaveStoryVoiceLines>();
         _bootCoroutine = StartCoroutine(BootVoice());
     }
 
@@ -116,37 +105,26 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
 
         voiceExperience.VoiceEvents.OnPartialTranscription.RemoveListener(OnTranscription);
-        voiceExperience.VoiceEvents.OnFullTranscription.RemoveListener(OnTranscription);
+        voiceExperience.VoiceEvents.OnFullTranscription.RemoveListener(OnFullTranscription);
         voiceExperience.VoiceEvents.OnResponse.RemoveListener(OnResponse);
         voiceExperience.VoiceEvents.OnComplete.RemoveListener(OnVoiceComplete);
         voiceExperience.VoiceEvents.OnError.RemoveListener(OnVoiceError);
-        voiceExperience.VoiceEvents.OnStartListening.RemoveListener(OnStartListening);
     }
 
     IEnumerator BootVoice()
     {
-        _status = "Starting…";
-        _lastVoiceAction = "Booting voice…";
-
         if (!EnsureVoiceSetup())
-        {
-            _status = "No Wit config";
-            _lastVoiceAction = "Missing Wit config";
             yield break;
-        }
 
         voiceExperience.VoiceEvents.OnPartialTranscription.AddListener(OnTranscription);
-        voiceExperience.VoiceEvents.OnFullTranscription.AddListener(OnTranscription);
+        voiceExperience.VoiceEvents.OnFullTranscription.AddListener(OnFullTranscription);
         voiceExperience.VoiceEvents.OnResponse.AddListener(OnResponse);
         voiceExperience.VoiceEvents.OnComplete.AddListener(OnVoiceComplete);
         voiceExperience.VoiceEvents.OnError.AddListener(OnVoiceError);
-        voiceExperience.VoiceEvents.OnStartListening.AddListener(OnStartListening);
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         if (!MicPermissionsManager.HasMicPermission())
         {
-            _status = "Allow microphone";
-            _lastVoiceAction = "Waiting for mic permission";
             MicPermissionsManager.RequestMicPermission(_ => { });
             while (!MicPermissionsManager.HasMicPermission())
                 yield return null;
@@ -160,8 +138,6 @@ public class StaffVoiceSummon : MonoBehaviour
             var sendError = voiceExperience.GetSendError();
             if (!string.IsNullOrEmpty(sendError))
             {
-                _status = "Config error";
-                _lastVoiceAction = sendError;
                 Debug.LogWarning($"StaffVoiceSummon: {sendError}", this);
                 yield break;
             }
@@ -169,54 +145,28 @@ public class StaffVoiceSummon : MonoBehaviour
             if (voiceExperience.CanActivateAudio() && voiceExperience.CanSend())
                 break;
 
-            _status = "Init voice…";
             elapsed += Time.deltaTime;
             yield return null;
         }
 
+        _voiceReady = true;
         if (!voiceExperience.CanActivateAudio() || !voiceExperience.CanSend())
         {
-            _status = "Voice init failed";
-            _lastVoiceAction = "Voice init failed";
             Debug.LogWarning(
                 $"StaffVoiceSummon: mic={voiceExperience.GetActivateAudioError()} send={voiceExperience.GetSendError()}",
                 this);
+            _reactivateAt = Time.time + 1f;
             yield break;
         }
 
-        _status = "Listening…";
-        _lastVoiceAction = "Listening";
         StartListening();
     }
 
     void Update()
     {
-        if (Time.time >= _reactivateAt && voiceExperience != null && listenContinuously && !voiceExperience.Active)
+        if (_voiceReady && listenContinuously && Time.time >= _reactivateAt
+            && voiceExperience != null && !voiceExperience.Active)
             StartListening();
-
-        if (allowLeftControllerXTest
-            && OVRInput.GetDown(OVRInput.Button.Two, OVRInput.Controller.LTouch))
-        {
-            TriggerArmDrawing("Left X test");
-        }
-
-        if (allowLeftControllerYTest
-            && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.LTouch))
-        {
-            TriggerAstral("Left Y test");
-        }
-
-        if (allowRightControllerYTest
-            && OVRInput.GetDown(OVRInput.Button.Three, OVRInput.Controller.RTouch))
-        {
-            TriggerEclipse("Right Y test");
-        }
-
-        if (allowRightControllerXTest
-            && OVRInput.GetDown(OVRInput.Button.One, OVRInput.Controller.RTouch))
-        {
-            TriggerBegin("Right X test");
-        }
     }
 
     bool EnsureVoiceSetup()
@@ -242,8 +192,7 @@ public class StaffVoiceSummon : MonoBehaviour
         {
             Debug.LogWarning(
                 "StaffVoiceSummon: Assign MagicStaffWitConfiguration (Assets/Voice/) or copy " +
-                "MagicStaffWitConfiguration.asset.example and paste your Wit server access token. " +
-                "Until then, press Left X on Quest to test drawing.",
+                "MagicStaffWitConfiguration.asset.example and configure its access token.",
                 this);
             return false;
         }
@@ -267,16 +216,62 @@ public class StaffVoiceSummon : MonoBehaviour
         return true;
     }
 
+    public void SetTutorialNarration(bool playing)
+    {
+        _tutorialNarration = playing;
+        if (playing)
+            voiceExperience?.DeactivateAndAbortRequest();
+        else
+            _reactivateAt = Time.time;
+    }
+
+    bool FilterReminderEcho => _narrator != null && _narrator.ShouldFilterVoiceEcho;
+
+    void OnFullTranscription(string text)
+    {
+        if (_tutorialNarration)
+            return;
+
+        if (!FilterReminderEcho)
+        {
+            OnTranscription(text);
+            return;
+        }
+
+        OnReminderTranscription(text);
+    }
+
+    void OnReminderTranscription(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        var match = ReminderCommands.Match(text);
+        if (!match.Success)
+            return;
+
+        foreach (Capture command in match.Groups["command"].Captures)
+        {
+            switch (command.Value.Split((char[])null, 2)[0].ToLowerInvariant())
+            {
+                case "begin": TriggerBegin(); break;
+                case "unveil": TriggerArmDrawing(); break;
+                case "astro":
+                case "astral": TriggerAstral(); break;
+                case "eclipse": TriggerEclipse(); break;
+            }
+        }
+    }
+
     void StartListening()
     {
-        if (voiceExperience == null || voiceExperience.Active)
+        if (_tutorialNarration || voiceExperience == null || voiceExperience.Active)
             return;
 
         var sendError = voiceExperience.GetSendError();
         if (!string.IsNullOrEmpty(sendError))
         {
-            _status = "Config error";
-            _lastVoiceAction = sendError;
+            _reactivateAt = Time.time + 1f;
             Debug.LogWarning($"StaffVoiceSummon: {sendError}", this);
             return;
         }
@@ -284,16 +279,13 @@ public class StaffVoiceSummon : MonoBehaviour
         var error = voiceExperience.GetActivateAudioError();
         if (!string.IsNullOrEmpty(error))
         {
-            _status = "Mic error";
-            _lastVoiceAction = error;
+            _reactivateAt = Time.time + 1f;
             Debug.LogWarning($"StaffVoiceSummon: {error}", this);
             return;
         }
 
         if (!voiceExperience.CanActivateAudio() || !voiceExperience.CanSend())
         {
-            _status = "Activate failed";
-            _lastVoiceAction = "Activate failed";
             Debug.LogWarning(
                 $"StaffVoiceSummon: Cannot activate. mic={voiceExperience.GetActivateAudioError()} send={voiceExperience.GetSendError()}",
                 this);
@@ -302,14 +294,6 @@ public class StaffVoiceSummon : MonoBehaviour
         }
 
         voiceExperience.Activate();
-        _status = "Listening…";
-        if (_lastVoiceAction == "Activate failed" || _lastVoiceAction == "Listening")
-            _lastVoiceAction = "Mic listening";
-    }
-
-    void OnStartListening()
-    {
-        _status = "Listening…";
     }
 
     void OnVoiceComplete(VoiceServiceRequest _)
@@ -320,8 +304,6 @@ public class StaffVoiceSummon : MonoBehaviour
 
     void OnVoiceError(string _, string message)
     {
-        _status = "Voice error";
-        _lastVoiceAction = $"Error: {message}";
         Debug.LogWarning($"StaffVoiceSummon voice error: {message}", this);
         if (listenContinuously)
             _reactivateAt = Time.time + 1f;
@@ -329,67 +311,64 @@ public class StaffVoiceSummon : MonoBehaviour
 
     void OnResponse(WitResponseNode response)
     {
-        if (response == null)
+        if (_tutorialNarration || response == null)
             return;
 
+        if (FilterReminderEcho)
+        {
+            OnReminderTranscription(response.GetTranscription());
+            return;
+        }
+
         var intent = response.GetIntentName();
-        _lastIntent = string.IsNullOrEmpty(intent) ? "(none)" : intent;
 
         if (MatchesAnyIntent(intent, _beginIntentList))
         {
-            TriggerBegin($"Intent \"{intent}\"");
+            TriggerBegin();
             return;
         }
 
         if (MatchesAnyIntent(intent, _armIntentList))
         {
-            TriggerArmDrawing($"Intent \"{intent}\"");
+            TriggerArmDrawing();
             return;
         }
 
         if (MatchesAnyIntent(intent, _eclipseIntentList))
         {
-            TriggerEclipse($"Intent \"{intent}\"");
+            TriggerEclipse();
             return;
         }
 
         if (MatchesAnyIntent(intent, _astralIntentList))
-        {
-            TriggerAstral($"Intent \"{intent}\"");
-            return;
-        }
-
-        if (!string.IsNullOrEmpty(intent))
-            _lastVoiceAction = $"Intent ignored: {intent}";
+            TriggerAstral();
     }
 
     void OnTranscription(string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (_tutorialNarration || FilterReminderEcho || string.IsNullOrWhiteSpace(text))
             return;
-
-        _lastHeard = text.Trim();
 
         if (ContainsAnyKeyword(text, _beginKeywordList))
         {
-            TriggerBegin($"Heard \"{_lastHeard}\"");
+            TriggerBegin();
             return;
         }
 
         if (ContainsAnyKeyword(text, _armKeywordList))
         {
-            TriggerArmDrawing($"Heard \"{_lastHeard}\"");
+            TriggerArmDrawing();
             return;
         }
 
         if (ContainsAnyKeyword(text, _eclipseKeywordList))
         {
-            TriggerEclipse($"Heard \"{_lastHeard}\"");
+            TriggerEclipse();
             return;
         }
 
         if (ContainsAnyKeyword(text, _astralKeywordList))
-            TriggerAstral($"Heard \"{_lastHeard}\"");
+            TriggerAstral();
     }
 
     void ResolveCooldownReferences()
@@ -463,67 +442,52 @@ public class StaffVoiceSummon : MonoBehaviour
         return false;
     }
 
-    void TriggerBegin(string reason)
+    void TriggerBegin()
     {
-        if (_beginTriggered)
-        {
-            _lastVoiceAction = "Begin ignored (already started)";
+        if (_tutorialNarration || WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
-        }
+
+        if (_beginTriggered && WaveDirector.Instance?.IsTutorialActive != true)
+            return;
 
         if (Time.time - _lastBeginTime < 0.75f)
             return;
-        _lastBeginTime = Time.time;
 
         var director = WaveDirector.Instance ?? FindAnyObjectByType<WaveDirector>();
-        if (director == null || !director.TryBeginWaves())
-        {
-            _lastVoiceAction = "Begin failed (no WaveDirector?)";
+        if (director == null || !director.TryBeginExperience())
             return;
-        }
 
+        _lastBeginTime = Time.time;
         _beginTriggered = true;
-        _status = "Combat begun";
-        _lastVoiceAction = $"Begin OK ({reason})";
-#if UNITY_EDITOR
-        Debug.Log($"StaffVoiceSummon: {reason} — waves started", this);
-#endif
+        _narrator?.FadeOpeningPrompt();
     }
 
-    void TriggerArmDrawing(string reason)
+    void TriggerArmDrawing()
     {
+        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
+            return;
+
         if (Time.time - _lastArmTime < 0.75f)
             return;
         _lastArmTime = Time.time;
 
         if (spellDrawer == null)
-        {
-            _lastVoiceAction = "No spell drawer";
             return;
-        }
 
         spellDrawer.ArmDrawing(drawWindowSeconds);
-        _status = $"Unveil ({drawWindowSeconds:F0}s)";
-        _lastVoiceAction = $"Unveil OK ({reason})";
-#if UNITY_EDITOR
-        Debug.Log($"StaffVoiceSummon: {reason} — draw window open for {drawWindowSeconds}s", this);
-#endif
+        SpellInputAccepted?.Invoke();
     }
 
-    void TriggerEclipse(string reason)
+    void TriggerEclipse()
     {
-        if (spellDrawer == null)
-        {
-            _lastVoiceAction = "No spell drawer";
+        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
-        }
+
+        if (spellDrawer == null)
+            return;
 
         if (eclipseCooldown != null && !eclipseCooldown.IsReady)
-        {
-            _status = "Eclipse cooling down";
-            _lastVoiceAction = $"Eclipse blocked ({eclipseCooldown.CooldownRemaining:F1}s)";
             return;
-        }
 
         if (Time.time - _lastEclipseTime < 0.75f)
             return;
@@ -535,24 +499,19 @@ public class StaffVoiceSummon : MonoBehaviour
             spellDrawer.ExtendComboWindow(drawWindowSeconds);
 
         spellDrawer.NotifyEclipseVoice();
-        _status = "Eclipse queued";
-        _lastVoiceAction = $"Eclipse OK ({reason})";
+        SpellInputAccepted?.Invoke();
     }
 
-    void TriggerAstral(string reason)
+    void TriggerAstral()
     {
-        if (spellDrawer == null)
-        {
-            _lastVoiceAction = "No spell drawer";
+        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
-        }
+
+        if (spellDrawer == null)
+            return;
 
         if (astralCooldown != null && !astralCooldown.IsReady)
-        {
-            _status = "Astral cooling down";
-            _lastVoiceAction = $"Astral blocked ({astralCooldown.CooldownRemaining:F1}s)";
             return;
-        }
 
         if (Time.time - _lastAstralTime < 0.75f)
             return;
@@ -564,7 +523,6 @@ public class StaffVoiceSummon : MonoBehaviour
             spellDrawer.ExtendComboWindow(drawWindowSeconds);
 
         spellDrawer.NotifyAstralVoice();
-        _status = "Astral queued";
-        _lastVoiceAction = $"Astral OK ({reason})";
+        SpellInputAccepted?.Invoke();
     }
 }

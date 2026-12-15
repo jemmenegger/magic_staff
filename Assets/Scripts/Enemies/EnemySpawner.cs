@@ -28,20 +28,6 @@ public class EnemySpawner : MonoBehaviour
         public float delayBetweenGroups;
     }
 
-    // Legacy migration from the old step-based layout.
-    [Serializable]
-    struct LegacyWaveStep
-    {
-        public int spawnCount;
-        public float pauseAfter;
-    }
-
-    [Serializable]
-    struct LegacyWaveSlot
-    {
-        public LegacyWaveStep[] steps;
-    }
-
     [Header("References")]
     [SerializeField] GameObject enemyPrefab;
     [SerializeField] Transform spawnPoint;
@@ -56,7 +42,6 @@ public class EnemySpawner : MonoBehaviour
     [Header("Waves")]
     [SerializeField] bool useWaves = true;
     [Tooltip("One entry per global wave (shared timeline). Index 0 = first wave after Begin. Empty Groups = sit out that wave.")]
-    [FormerlySerializedAs("waveSlots")]
     [SerializeField] SpawnerWave[] waves =
     {
         new()
@@ -82,8 +67,6 @@ public class EnemySpawner : MonoBehaviour
     Vector3 _cachedSpitTarget;
     bool _hasCachedSpitTarget;
 
-    [HideInInspector] [SerializeField] LegacyWaveSlot[] waveSlots;
-
     float _timer;
     readonly Dictionary<int, int> _waveAliveCounts = new();
     Coroutine _waveRoutine;
@@ -91,18 +74,6 @@ public class EnemySpawner : MonoBehaviour
     public bool UseWaves => useWaves;
     public int WaveSlotCount => waves != null ? waves.Length : 0;
     public GameObject EnemyPrefab => enemyPrefab;
-
-    public int CountExpectedSpawns(int waveIndex)
-    {
-        if (!TryGetWave(waveIndex, out var wave) || wave.groups == null)
-            return 0;
-
-        var total = 0;
-        for (var i = 0; i < wave.groups.Length; i++)
-            total += Mathf.Max(0, wave.groups[i].count);
-
-        return total;
-    }
 
     void Awake()
     {
@@ -191,13 +162,6 @@ public class EnemySpawner : MonoBehaviour
         _waveAliveCounts.Clear();
     }
 
-#if UNITY_EDITOR
-    void OnValidate()
-    {
-        MigrateLegacySteps();
-    }
-#endif
-
     void Update()
     {
         if (useWaves)
@@ -271,50 +235,6 @@ public class EnemySpawner : MonoBehaviour
 
         wave = waves[waveIndex];
         return true;
-    }
-
-    void MigrateLegacySteps()
-    {
-        if (waveSlots == null || waveSlots.Length == 0)
-            return;
-
-        if (waves == null || waves.Length == 0)
-            waves = new SpawnerWave[waveSlots.Length];
-
-        for (var i = 0; i < waveSlots.Length; i++)
-        {
-            var legacy = waveSlots[i].steps;
-            if (legacy == null || legacy.Length == 0)
-                continue;
-
-            if (i >= waves.Length)
-                Array.Resize(ref waves, i + 1);
-
-            if (waves[i].groups != null && waves[i].groups.Length > 0)
-                continue;
-
-            var groups = new SpawnGroup[legacy.Length];
-            for (var g = 0; g < legacy.Length; g++)
-                groups[g] = new SpawnGroup { count = Mathf.Max(1, legacy[g].spawnCount) };
-
-            var delayBetweenGroups = 0f;
-            for (var g = 0; g < legacy.Length - 1; g++)
-            {
-                if (legacy[g].pauseAfter > 0f)
-                {
-                    delayBetweenGroups = legacy[g].pauseAfter;
-                    break;
-                }
-            }
-
-            waves[i] = new SpawnerWave
-            {
-                groups = groups,
-                delayBetweenGroups = delayBetweenGroups
-            };
-        }
-
-        waveSlots = null;
     }
 
     void ReportWaveCleared(int waveIndex)

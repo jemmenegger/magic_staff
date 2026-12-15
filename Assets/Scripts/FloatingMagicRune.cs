@@ -44,7 +44,7 @@ public class FloatingMagicRune : MonoBehaviour
 
     [Header("Audio")]
     [SerializeField] AudioClip loopClip;
-    [SerializeField] float volume = 0.22f;
+    [SerializeField] float volume = 0.18f;
     [SerializeField] float minDistance = 0.7f;
     [SerializeField] float maxDistance = 14f;
 
@@ -66,6 +66,60 @@ public class FloatingMagicRune : MonoBehaviour
     ParticleSystem _motes;
     Material _moteMaterial;
 
+    bool _hidden;
+    Renderer[] _hiddenRenderers;
+
+    public void HideUntilReveal()
+    {
+        _hidden = true;
+        _hiddenRenderers = GetComponentsInChildren<Renderer>(true);
+        foreach (var renderer in _hiddenRenderers)
+            renderer.forceRenderingOff = true;
+    }
+
+    public void Reveal(AudioClip spawnClip)
+    {
+        if (!_hidden)
+            return;
+
+        _hidden = false;
+        foreach (var renderer in _hiddenRenderers)
+            renderer.forceRenderingOff = false;
+
+        var bounds = new Bounds(transform.position, Vector3.zero);
+        var meshes = GetComponentsInChildren<MeshRenderer>();
+        if (meshes.Length > 0)
+        {
+            bounds = meshes[0].bounds;
+            foreach (var mesh in meshes)
+                bounds.Encapsulate(mesh.bounds);
+        }
+
+        var size = bounds.size;
+        float puffSize = Mathf.Clamp(Mathf.Max(size.x, Mathf.Max(size.y, size.z)) * 0.55f, 0.10f, 0.38f);
+        SpiderSpawnFx.Instance?.PlaySpectralPuff(bounds.center, puffSize, 0.48f);
+
+        EnsureAudio();
+        EnsureMotes();
+
+        if (spawnClip == null)
+            return;
+
+        var sound = new GameObject("Rune Reveal Sound");
+        sound.transform.SetParent(transform, false);
+        sound.transform.position = bounds.center;
+        var source = sound.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.spatialBlend = 1f;
+        source.spatialize = true;
+        source.spread = 0f;
+        source.dopplerLevel = 0f;
+        source.minDistance = 1.4f;
+        source.maxDistance = 14f;
+        source.PlayOneShot(spawnClip, 0.60f);
+        Destroy(sound, spawnClip.length + 0.1f);
+    }
+
     void Awake()
     {
         _anchorPosition = transform.position;
@@ -81,8 +135,12 @@ public class FloatingMagicRune : MonoBehaviour
         else
             ApplyManualOrbitSettings();
 
-        EnsureAudio();
-        EnsureMotes();
+        // Hidden plates enter the original orbit on the same frame as visible plates.
+        if (!_hidden)
+        {
+            EnsureAudio();
+            EnsureMotes();
+        }
     }
 
     void LateUpdate()

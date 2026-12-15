@@ -12,6 +12,7 @@ public class WaveDirector : MonoBehaviour
     [SerializeField] bool loopWaves;
     [Tooltip("Wait for voice \"begin\" before wave 1 starts.")]
     [SerializeField] bool waitForVoiceBegin = true;
+    [SerializeField] StaffTutorial tutorial;
     [Tooltip("Brief pause after wave 0 starts before spawners fire (spreads begin hitch).")]
     [SerializeField] float firstWaveSpawnDelay = 0.4f;
 
@@ -23,6 +24,9 @@ public class WaveDirector : MonoBehaviour
     public int ActiveWaveIndex => _activeWaveIndex;
     public int WaveCount { get; private set; }
     public bool HasBegun => _wavesStarted;
+    public bool HasEnteredExperience => _wavesStarted || (tutorial != null && tutorial.HasStarted);
+    public bool IsTutorialInputLocked => tutorial != null && tutorial.InputLocked;
+    public bool IsTutorialActive => tutorial != null && tutorial.HasStarted && !_wavesStarted;
 
     public event System.Action<int> WaveStarted;
     public event System.Action<int> WaveCleared;
@@ -58,7 +62,17 @@ public class WaveDirector : MonoBehaviour
         WaveCount = ComputeWaveCount();
 
         if (!waitForVoiceBegin)
-            TryBeginWaves();
+            TryBeginExperience();
+    }
+
+    public bool TryBeginExperience()
+    {
+        if (IsTutorialActive)
+            return tutorial.TryStartTrial();
+        if (HasEnteredExperience)
+            return false;
+
+        return (tutorial != null && tutorial.TryBegin()) || TryBeginWaves();
     }
 
     /// <summary>Starts the global wave timeline once (voice "begin" or manual call).</summary>

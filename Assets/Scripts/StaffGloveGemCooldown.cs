@@ -61,22 +61,8 @@ public class StaffGloveGemCooldown : MonoBehaviour
     AudioSource _readyAudio;
 
     public bool IsReady => Time.time >= _cooldownEndsAt;
-    public float CooldownRemaining => Mathf.Max(0f, _cooldownEndsAt - Time.time);
     public OVRPlugin.Hand Hand => hand;
     public string SpellLabel => spellLabel;
-
-    public string DiagnosticLines
-    {
-        get
-        {
-            if (IsReady)
-                return _visualState == GemVisualState.Signaling
-                    ? $"{spellLabel}: ready (gem signaling)"
-                    : $"{spellLabel}: ready";
-
-            return $"{spellLabel}: cooldown {CooldownRemaining:F1}s";
-        }
-    }
 
     void Awake()
     {
