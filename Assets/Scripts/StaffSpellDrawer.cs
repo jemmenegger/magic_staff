@@ -26,30 +26,20 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] float trailAlpha = 0.38f;
     [SerializeField] bool requireVoiceArm = true;
 
-    [Header("Trail colors")]
-    [SerializeField] int shapeHintMinPoints = 12;
-
     [Header("Sparkles")]
     [SerializeField] float sparkleChance = 0.22f;
     [SerializeField] int sparkleMaxParticles = 20;
     [SerializeField] float sparkleSize = 0.006f;
 
-    [Header("Infinity detection (ends must connect)")]
+    [Header("Infinity detection")]
     [SerializeField] int minInfinityPoints = 20;
     [SerializeField] float minInfinityLobeRadius = 0.03f;
     [SerializeField] float maxInfinityLobeRadius = 0.62f;
-    [SerializeField] float closeDistance = 0.2f;
-    [SerializeField] float maxCenterCrossRatio = 0.58f;
-    [SerializeField] float minInfinitySweepDegrees = 500f;
-    [SerializeField] float maxInfinitySweepDegrees = 1050f;
-    [SerializeField] int minInfinityLobePeaks = 2;
-    [SerializeField] float maxCircleLikeUniformity = 0.12f;
-    [Tooltip("Reject closed single-loop shapes (circles/ovals) below this angular sweep.")]
-    [SerializeField] float maxSingleLoopSweepDegrees = 470f;
+    [SerializeField] float minInfinityLobeSweep = 275f;
 
     [Header("Spiral detection")]
     [SerializeField] int minSpiralPoints = 24;
-    [SerializeField] float minSpiralTurns = 2.4f;
+    [SerializeField] float minSpiralTurns = 1.95f;
     [SerializeField] float maxSpiralTurns = 3.6f;
     [SerializeField] float minSpiralShrink = 0.22f;
     [SerializeField] float minSpiralOuterRadius = 0.05f;
@@ -68,32 +58,28 @@ public class StaffSpellDrawer : MonoBehaviour
     [SerializeField] StaffGloveGemCooldown eclipseCooldown;
     [SerializeField] StaffGloveGemCooldown astralCooldown;
 
-    enum QueuedEnhancement
+    [System.Flags]
+    enum SpellCheck
     {
-        None,
-        Eclipse,
-        Astral
+        None = 0,
+        EclipseVoice = 1,
+        EclipseShape = 2,
+        AstralVoice = 4,
+        AstralShape = 8,
+        Eclipse = EclipseVoice | EclipseShape,
+        Astral = AstralVoice | AstralShape
     }
 
     enum TrailDrawState
     {
         Default,
-        Infinity,
         InfinityEclipse,
-        Spiral,
         SpiralAstral
-    }
-
-    enum PendingShape
-    {
-        None,
-        Infinity,
-        Spiral
     }
 
     [Header("Spell pairing")]
     [Tooltip("After shape OR spell name, time allowed to complete the other criterion.")]
-    [SerializeField] float comboWindowSeconds = 10f;
+    [SerializeField] float comboWindowSeconds = 6.67f;
 
     [Header("Audio")]
     [SerializeField] AudioClip drawingLoopClip;
@@ -104,6 +90,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
     readonly List<TrailPoint> _points = new();
     readonly List<Vector3> _detectScratch = new();
+    readonly List<Vector2> _projectedScratch = new();
     readonly Dictionary<TrailDrawState, Gradient> _lineGradients = new();
     TrailRenderer _trail;
     ParticleSystem _sparkles;
@@ -113,11 +100,7 @@ public class StaffSpellDrawer : MonoBehaviour
     Coroutine _drawingFadeRoutine;
     float _lastRecognizeTime = -999f;
     float _armedUntil;
-    float _eclipseVoiceUntil;
-    float _astralVoiceUntil;
-    float _pendingShapeUntil;
-    PendingShape _pendingShape;
-    QueuedEnhancement _queuedEnhancement;
+    SpellCheck _checks;
     TrailDrawState _trailDrawState = TrailDrawState.Default;
     bool _drawingLoopActive;
     bool _emitting;
@@ -125,31 +108,10 @@ public class StaffSpellDrawer : MonoBehaviour
     bool _trailSessionActive;
     bool _trailWarmedUp;
     TrailDrawState _appliedGradientState = (TrailDrawState)(-1);
-    Coroutine _armRoutine;
     float _nextShapeCheckTime;
+    int _castingTraceLayer;
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
-    bool IsEclipseVoiceActive() => Time.time < _eclipseVoiceUntil;
-    bool IsAstralVoiceActive() => Time.time < _astralVoiceUntil;
-    bool IsPendingShapeActive() => _pendingShape != PendingShape.None && Time.time < _pendingShapeUntil;
-    bool IsComboActive() =>
-        IsDrawingArmed || IsPendingShapeActive() || IsEclipseVoiceActive() || IsAstralVoiceActive();
-
-    void SyncArmedToCombo()
-    {
-        if (!requireVoiceArm)
-            return;
-
-        if (IsEclipseVoiceActive())
-            _armedUntil = Mathf.Max(_armedUntil, _eclipseVoiceUntil);
-
-        if (IsAstralVoiceActive())
-            _armedUntil = Mathf.Max(_armedUntil, _astralVoiceUntil);
-
-        if (IsPendingShapeActive())
-            _armedUntil = Mathf.Max(_armedUntil, _pendingShapeUntil);
-    }
-
     void Awake()
     {
         if (penTip == null)
@@ -158,6 +120,7 @@ public class StaffSpellDrawer : MonoBehaviour
         crystalSpell ??= GetComponent<StaffCrystalSpell>();
         markerProjectile ??= GetComponent<StaffMarkerProjectile>();
         ResolveCooldownReferences();
+        _castingTraceLayer = LayerMask.NameToLayer(StaffCastingTraceRenderer.TraceLayerName);
 
         BuildVisuals();
         CacheLineGradients();
@@ -203,15 +166,10 @@ public class StaffSpellDrawer : MonoBehaviour
 
         ClearComboState();
         _armedUntil = Time.time + seconds;
-        _points.Clear();
-
-        if (_armRoutine != null)
-            StopCoroutine(_armRoutine);
-
-        _armRoutine = StartCoroutine(ArmDrawingRoutine());
+        BeginTrailSession();
     }
 
-    public void ExtendComboWindow(float seconds)
+    void ExtendComboWindow(float seconds)
     {
         var until = Time.time + seconds;
         _armedUntil = Mathf.Max(_armedUntil, until);
@@ -225,15 +183,11 @@ public class StaffSpellDrawer : MonoBehaviour
         if (eclipseCooldown != null && !eclipseCooldown.IsReady)
             return;
 
-        ExtendComboWindow(comboWindowSeconds);
-        _eclipseVoiceUntil = Time.time + comboWindowSeconds;
-        _astralVoiceUntil = 0f;
-        _queuedEnhancement = QueuedEnhancement.Eclipse;
         _trailDrawState = TrailDrawState.InfinityEclipse;
         crystalSpell?.NotifyEclipseQueued();
         eclipseCooldown?.NotifySpellQueued();
         ApplyTrailHintTint();
-        TryCompleteCombo();
+        RecordCheck(SpellCheck.EclipseVoice);
     }
 
     public void NotifyAstralVoice()
@@ -244,18 +198,14 @@ public class StaffSpellDrawer : MonoBehaviour
         if (astralCooldown != null && !astralCooldown.IsReady)
             return;
 
-        ExtendComboWindow(comboWindowSeconds);
-        _astralVoiceUntil = Time.time + comboWindowSeconds;
-        _eclipseVoiceUntil = 0f;
-        _queuedEnhancement = QueuedEnhancement.Astral;
         _trailDrawState = TrailDrawState.SpiralAstral;
         crystalSpell?.NotifyAstralQueued();
         astralCooldown?.NotifySpellQueued();
         ApplyTrailHintTint();
-        TryCompleteCombo();
+        RecordCheck(SpellCheck.AstralVoice);
     }
 
-    IEnumerator ArmDrawingRoutine()
+    void BeginTrailSession()
     {
         SetEmitting(false);
         ClearVisuals();
@@ -266,8 +216,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
         StartDrawingLoop();
         SpellDrawSlowMotion.SetActive(true, enemySlowScale);
-        _armRoutine = null;
-        yield break;
+        SetDrawingFocus(true);
     }
 
     void LateUpdate()
@@ -275,99 +224,21 @@ public class StaffSpellDrawer : MonoBehaviour
         if (penTip == null)
             return;
 
-        UpdateComboTimeouts();
-        SyncArmedToCombo();
-
-        if (requireVoiceArm && !IsDrawingArmed)
+        if (!IsDrawingArmed)
         {
-            if (_armRoutine != null)
-            {
-                StopCoroutine(_armRoutine);
-                _armRoutine = null;
-            }
-
-            if (IsComboActive())
-            {
-                if (_trailSessionActive || _emitting)
-                    EndTrailSession();
-
-                SetEmitting(false);
-                StopDrawingLoop();
-                return;
-            }
-
-            StopDrawingLoop();
-            if (_trailSessionActive || _emitting)
-                EndTrailSession();
-            else
-                SetEmitting(false);
-            crystalSpell?.NotifyDrawingDisarmed();
-            SpellDrawSlowMotion.SetActive(false);
+            if (_trailSessionActive)
+                CancelFailedSummon("Drawing window expired");
             return;
         }
 
-        if (!IsDrawingArmed)
-            return;
-
         RecordPoint(penTip.position);
         CullOldPoints();
-
-        if ((Time.frameCount & 1) == 0)
-            UpdateTrailDrawState();
 
         if (Time.time >= _nextShapeCheckTime)
         {
             _nextShapeCheckTime = Time.time + shapeCheckInterval;
             TryRecognizeShape();
         }
-    }
-
-    void FillDetectScratch()
-    {
-        _detectScratch.Clear();
-        foreach (var p in _points)
-            _detectScratch.Add(p.Position);
-    }
-
-    void UpdateTrailDrawState()
-    {
-        var next = ResolveTrailDrawState();
-        if (next == _trailDrawState)
-            return;
-
-        // Hint colors only — never replace colorGradient mid-stroke (that clears the trail).
-        _trailDrawState = next;
-        ApplyTrailHintTint();
-    }
-
-    TrailDrawState ResolveTrailDrawState()
-    {
-        if (_queuedEnhancement == QueuedEnhancement.Eclipse)
-            return TrailDrawState.InfinityEclipse;
-        if (_queuedEnhancement == QueuedEnhancement.Astral)
-            return TrailDrawState.SpiralAstral;
-
-        if (_points.Count < shapeHintMinPoints)
-            return TrailDrawState.Default;
-
-        FillDetectScratch();
-
-        if (HintSpiralShape(_detectScratch))
-            return TrailDrawState.Spiral;
-        if (HintInfinityShape(_detectScratch))
-            return TrailDrawState.Infinity;
-
-        return TrailDrawState.Default;
-    }
-
-    bool HintInfinityShape(List<Vector3> points)
-    {
-        return AnalyzeInfinity(points, strict: false, out _, out _);
-    }
-
-    bool HintSpiralShape(List<Vector3> points)
-    {
-        return AnalyzeSpiral(points, strict: false, out _, out _, out _);
     }
 
     static (Color primary, Color accent, Color hdr) ColorsForState(TrailDrawState state, float alpha)
@@ -382,14 +253,6 @@ public class StaffSpellDrawer : MonoBehaviour
                 new Color(0.82f, 0.14f, 0.12f, alpha),
                 new Color(0.55f, 0.05f, 0.05f, alpha),
                 new Color(3.6f, 0.55f, 0.45f, 1f)),
-            TrailDrawState.Infinity => (
-                new Color(0.12f, 0.28f, 0.95f, alpha),
-                new Color(0.05f, 0.12f, 0.72f, alpha),
-                new Color(0.7f, 1.5f, 4.8f, 1f)),
-            TrailDrawState.Spiral => (
-                new Color(0.62f, 0.82f, 1f, alpha),
-                new Color(0.38f, 0.58f, 0.95f, alpha),
-                new Color(1.5f, 2.2f, 3.4f, 1f)),
             _ => (
                 new Color(1f, 1f, 1f, alpha),
                 new Color(0.88f, 0.9f, 0.95f, alpha),
@@ -432,75 +295,61 @@ public class StaffSpellDrawer : MonoBehaviour
         if (Time.time - _lastRecognizeTime < recognizeCooldown)
             return;
 
-        _detectScratch.Clear();
-        foreach (var p in _points)
-            _detectScratch.Add(p.Position);
-
-        var infinityOk = _points.Count >= minInfinityPoints && TryDetectInfinity(_detectScratch, out _, out _);
-        var spiralOk = _points.Count >= minSpiralPoints && TryDetectSpiral(_detectScratch, out _, out _);
-
-        if (!infinityOk && !spiralOk)
+        // Match a recent suffix so an earlier stroke or a wrong symbol cannot block the next gesture.
+        int minimumPoints = Mathf.Min(minInfinityPoints, minSpiralPoints);
+        if (_points.Count < minimumPoints)
             return;
 
-        if (infinityOk && spiralOk)
+        SpellCheck first = _trailDrawState == TrailDrawState.SpiralAstral ? SpellCheck.AstralShape : SpellCheck.EclipseShape;
+        SpellCheck second = first == SpellCheck.EclipseShape ? SpellCheck.AstralShape : SpellCheck.EclipseShape;
+        float nextStartTime = float.PositiveInfinity;
+        for (int start = _points.Count - minimumPoints; start >= 0; start--)
         {
-            CancelFailedSummon("Ambiguous shape");
-            return;
-        }
-
-        if (infinityOk)
-        {
-            if (IsAstralVoiceActive())
-            {
-                CancelFailedSummon("Wrong phrase for ∞");
+            if (HasCheck(first | second))
                 return;
-            }
+            if (start != 0 && _points[start].Time > nextStartTime)
+                continue;
 
-            if (IsEclipseVoiceActive())
-            {
-                FinishCombo(StaffSummonKind.InfinityEclipse);
+            nextStartTime = _points[start].Time - 0.16f;
+            _detectScratch.Clear();
+            for (int i = start; i < _points.Count; i++)
+                _detectScratch.Add(_points[i].Position);
+
+            if (CheckGesture(first) || CheckGesture(second))
                 return;
-            }
-
-            RegisterPendingShape(PendingShape.Infinity);
-            return;
-        }
-
-        if (spiralOk)
-        {
-            if (IsEclipseVoiceActive())
-            {
-                CancelFailedSummon("Wrong phrase for spiral");
-                return;
-            }
-
-            if (IsAstralVoiceActive())
-            {
-                FinishCombo(StaffSummonKind.SpiralAstral);
-                return;
-            }
-
-            RegisterPendingShape(PendingShape.Spiral);
         }
     }
 
-    void RegisterPendingShape(PendingShape shape)
+    bool CheckGesture(SpellCheck check)
     {
-        _pendingShape = shape;
-        _pendingShapeUntil = Time.time + comboWindowSeconds;
-        ExtendComboWindow(comboWindowSeconds);
-        StopDrawingLoop();
-        _points.Clear();
-        EndTrailSession();
-        _lastRecognizeTime = Time.time;
+        if (HasCheck(check))
+            return false;
+
+        bool recognized = check == SpellCheck.EclipseShape ? DetectInfinity() : DetectSpiral();
+        return recognized && RecordCheck(check);
     }
 
-    void TryCompleteCombo()
+    bool HasCheck(SpellCheck check) => (_checks & check) == check;
+
+    bool RecordCheck(SpellCheck check)
     {
-        if (_pendingShape == PendingShape.Infinity && IsEclipseVoiceActive())
+        if (HasCheck(check))
+            return false;
+
+        _checks |= check;
+        if (HasCheck(SpellCheck.Eclipse))
+        {
             FinishCombo(StaffSummonKind.InfinityEclipse);
-        else if (_pendingShape == PendingShape.Spiral && IsAstralVoiceActive())
+            return true;
+        }
+        if (HasCheck(SpellCheck.Astral))
+        {
             FinishCombo(StaffSummonKind.SpiralAstral);
+            return true;
+        }
+
+        ExtendComboWindow(comboWindowSeconds);
+        return false;
     }
 
     public event System.Action<StaffSummonKind> ComboCompleted;
@@ -511,46 +360,12 @@ public class StaffSpellDrawer : MonoBehaviour
         CompleteSummon(kind);
         _lastRecognizeTime = Time.time;
         ClearComboState();
-        SpellDrawSlowMotion.SetActive(false);
         ComboCompleted?.Invoke(kind);
-    }
-
-    void UpdateComboTimeouts()
-    {
-        if (_pendingShape != PendingShape.None && Time.time >= _pendingShapeUntil)
-        {
-            CancelFailedSummon("Timed out — say the spell name");
-            return;
-        }
-
-        if (!IsComboActive())
-            return;
-
-        if (_queuedEnhancement == QueuedEnhancement.Eclipse && !IsEclipseVoiceActive() && _pendingShape != PendingShape.Infinity)
-            _queuedEnhancement = QueuedEnhancement.None;
-
-        if (_queuedEnhancement == QueuedEnhancement.Astral && !IsAstralVoiceActive() && _pendingShape != PendingShape.Spiral)
-            _queuedEnhancement = QueuedEnhancement.None;
-
-        if (_queuedEnhancement == QueuedEnhancement.None
-            && !IsPendingShapeActive()
-            && !IsDrawingArmed
-            && (_eclipseVoiceUntil > 0f || _astralVoiceUntil > 0f)
-            && !IsEclipseVoiceActive()
-            && !IsAstralVoiceActive())
-        {
-            _trailDrawState = TrailDrawState.Default;
-            crystalSpell?.NotifyDrawingDisarmed();
-        }
     }
 
     void ClearComboState()
     {
-        _queuedEnhancement = QueuedEnhancement.None;
-        _pendingShape = PendingShape.None;
-        _pendingShapeUntil = 0f;
-        _eclipseVoiceUntil = 0f;
-        _astralVoiceUntil = 0f;
+        _checks = SpellCheck.None;
         _armedUntil = 0f;
         _trailDrawState = TrailDrawState.Default;
         _points.Clear();
@@ -563,7 +378,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
     public void CancelForTutorialNarration()
     {
-        if (IsComboActive())
+        if (_trailSessionActive)
             CancelFailedSummon("Listening to the Head Wizard");
     }
 
@@ -575,7 +390,6 @@ public class StaffSpellDrawer : MonoBehaviour
         crystalSpell?.NotifySpellCancelled();
         ClearComboState();
         _lastRecognizeTime = Time.time;
-        SpellDrawSlowMotion.SetActive(false);
 #if UNITY_EDITOR
         Debug.Log($"StaffSpellDrawer: summon cancelled — {reason}", this);
 #endif
@@ -687,6 +501,32 @@ public class StaffSpellDrawer : MonoBehaviour
         _appliedGradientState = (TrailDrawState)(-1);
         SetEmitting(false);
         ClearVisuals();
+        SpellDrawSlowMotion.SetActive(false);
+        SetDrawingFocus(false);
+    }
+
+    void SetDrawingFocus(bool active)
+    {
+        if (_castingTraceLayer < 0 || StaffLightningPostFX.Instance == null)
+            return;
+
+        bool focused = StaffLightningPostFX.Instance.SetDrawingFocus(active);
+        int layer = focused ? _castingTraceLayer : 0;
+        if (_trail != null)
+            _trail.gameObject.layer = layer;
+        if (_sparkles != null)
+            _sparkles.gameObject.layer = layer;
+    }
+
+    void OnDisable()
+    {
+        if (_trailSessionActive)
+            ClearComboState();
+        if (_drawingFadeRoutine != null)
+            StopCoroutine(_drawingFadeRoutine);
+        _drawingFadeRoutine = null;
+        _drawingLoopActive = false;
+        _drawingAudio?.Stop();
     }
 
     TrailRenderer CreateTrail(Transform parent, Material lineMaterial)
@@ -1022,289 +862,157 @@ public class StaffSpellDrawer : MonoBehaviour
         _drawingFadeRoutine = null;
     }
 
-    bool TryDetectInfinity(List<Vector3> points, out Vector3 center, out Vector3 normal)
+    bool DetectInfinity()
     {
-        return AnalyzeInfinity(points, strict: true, out center, out normal);
-    }
-
-    bool AnalyzeInfinity(List<Vector3> points, bool strict, out Vector3 center, out Vector3 normal)
-    {
-        center = default;
-        normal = Vector3.up;
-
-        var minPoints = strict ? minInfinityPoints : shapeHintMinPoints + 4;
-        if (points.Count < minPoints)
+        if (_detectScratch.Count < minInfinityPoints)
             return false;
 
-        if (!IsLoopClosed(points, closeDistance))
+        // The long axis of a figure eight separates the two lobes even if the ends don't meet.
+        var first = FurthestPoint(_detectScratch[0]);
+        var last = FurthestPoint(first);
+        var span = last - first;
+        if (span.sqrMagnitude < Mathf.Pow(minInfinityLobeRadius * 2f, 2f))
             return false;
 
-        center = Vector3.zero;
-        foreach (var p in points)
-            center += p;
-        center /= points.Count;
-
-        normal = ComputePlaneNormal(points, center);
-        if (normal.sqrMagnitude < 1e-6f)
-            return false;
-        normal.Normalize();
-
-        BuildPlaneBasis(normal, out var axisU, out var axisV);
-        var projected = new Vector2[points.Count];
-        var radii = new float[points.Count];
-        var maxRadius = 0f;
-        var minRadius = float.MaxValue;
-        for (var i = 0; i < points.Count; i++)
+        var axis = span.normalized;
+        var center = (first + last) * 0.5f;
+        var crossAxis = Vector3.zero;
+        foreach (var point in _detectScratch)
         {
-            var local = points[i] - center;
-            projected[i] = new Vector2(Vector3.Dot(local, axisU), Vector3.Dot(local, axisV));
-            radii[i] = projected[i].magnitude;
-            maxRadius = Mathf.Max(maxRadius, radii[i]);
-            minRadius = Mathf.Min(minRadius, radii[i]);
+            var cross = Vector3.ProjectOnPlane(point - center, axis);
+            if (cross.sqrMagnitude > crossAxis.sqrMagnitude)
+                crossAxis = cross;
         }
-
-        if (maxRadius < minInfinityLobeRadius * (strict ? 0.85f : 0.65f)
-            || maxRadius > maxInfinityLobeRadius * (strict ? 1.1f : 1.15f))
+        if (crossAxis.sqrMagnitude < 0.0001f)
             return false;
 
-        var centerCrossRatio = minRadius / Mathf.Max(maxRadius, 1e-4f);
-        var crossThreshold = strict ? maxCenterCrossRatio : maxCenterCrossRatio * 1.25f;
-        if (centerCrossRatio > crossThreshold)
-            return false;
-
-        var meanRadius = 0f;
-        foreach (var r in radii)
-            meanRadius += r;
-        meanRadius /= points.Count;
-
-        var variance = 0f;
-        foreach (var r in radii)
+        ProjectStroke(center, axis, crossAxis.normalized);
+        int start = 0;
+        int previousWinding = 0;
+        bool rightLobe = _projectedScratch[0].x >= 0f;
+        for (int i = 1; i <= _projectedScratch.Count; i++)
         {
-            var d = r - meanRadius;
-            variance += d * d;
+            if (i < _projectedScratch.Count && (_projectedScratch[i].x >= 0f) == rightLobe)
+                continue;
+
+            int winding = InfinityLobeWinding(start, i);
+            if (winding != 0 && winding == -previousWinding)
+                return true;
+
+            previousWinding = winding;
+            start = i;
+            rightLobe = !rightLobe;
         }
-
-        var uniformity = Mathf.Sqrt(variance / points.Count) / Mathf.Max(meanRadius, 1e-4f);
-        var minVariation = strict ? maxCircleLikeUniformity : maxCircleLikeUniformity * 0.7f;
-        if (uniformity < minVariation)
-            return false;
-
-        var sweep = Mathf.Abs(ComputeTotalPlanarSweep(projected));
-        var minSweep = strict ? minInfinitySweepDegrees * 0.88f : minInfinitySweepDegrees * 0.68f;
-        var maxSweep = strict ? maxInfinitySweepDegrees * 1.05f : maxInfinitySweepDegrees * 1.08f;
-        if (sweep < minSweep || sweep > maxSweep)
-            return false;
-
-        var peaks = CountRadiusPeaks(radii);
-        if (RejectSingleLoopClosedShape(centerCrossRatio, sweep, peaks, uniformity, strict))
-            return false;
-
-        var minPeaks = strict ? Mathf.Max(minInfinityLobePeaks, 2) : Mathf.Max(1, minInfinityLobePeaks - 1);
-        if (peaks < minPeaks)
-            return false;
-
-        return true;
-    }
-
-    bool RejectSingleLoopClosedShape(
-        float centerCrossRatio,
-        float sweep,
-        int peaks,
-        float radiusVariation,
-        bool strict)
-    {
-        var sweepLimit = strict
-            ? maxSingleLoopSweepDegrees
-            : maxSingleLoopSweepDegrees * 0.88f;
-
-        // Figure-8/infinity winds past one full loop; circles and ovals stay near 360°.
-        if (Mathf.Abs(sweep) >= sweepLimit)
-            return false;
-
-        if (centerCrossRatio > (strict ? 0.68f : 0.74f))
-            return true;
-
-        if (radiusVariation < (strict ? maxCircleLikeUniformity : maxCircleLikeUniformity * 0.85f))
-            return true;
-
-        // Ellipse: two radius peaks but still only one lap around the center.
-        if (peaks <= 2 && centerCrossRatio > (strict ? 0.52f : 0.58f))
-            return true;
-
         return false;
     }
 
-    static bool IsLoopClosed(List<Vector3> points, float maxGap)
+    Vector3 FurthestPoint(Vector3 origin)
     {
-        if (points.Count < 2)
-            return false;
-
-        if (Vector3.Distance(points[0], points[^1]) <= maxGap)
-            return true;
-
-        var headCount = Mathf.Min(4, points.Count);
-        var tailStart = Mathf.Max(0, points.Count - 4);
-        var head = AveragePoints(points, 0, headCount);
-        var tail = AveragePoints(points, tailStart, points.Count);
-        if (Vector3.Distance(head, tail) <= maxGap)
-            return true;
-
-        var tailSamples = Mathf.Min(8, points.Count);
-        var bestGap = float.MaxValue;
-        for (var i = points.Count - tailSamples; i < points.Count; i++)
-            bestGap = Mathf.Min(bestGap, Vector3.Distance(points[0], points[i]));
-
-        return bestGap <= maxGap * 1.15f;
-    }
-
-    static Vector3 AveragePoints(List<Vector3> points, int start, int end)
-    {
-        start = Mathf.Clamp(start, 0, points.Count);
-        end = Mathf.Clamp(end, start + 1, points.Count);
-
-        var sum = Vector3.zero;
-        for (var i = start; i < end; i++)
-            sum += points[i];
-        return sum / (end - start);
-    }
-
-    static float ComputeTotalPlanarSweep(Vector2[] points)
-    {
-        if (points.Length < 2)
-            return 0f;
-
-        var total = 0f;
-        var prev = Mathf.Atan2(points[0].y, points[0].x);
-        for (var i = 1; i < points.Length; i++)
+        var result = origin;
+        float distance = 0f;
+        foreach (var point in _detectScratch)
         {
-            var curr = Mathf.Atan2(points[i].y, points[i].x);
-            total += Mathf.DeltaAngle(prev * Mathf.Rad2Deg, curr * Mathf.Rad2Deg);
-            prev = curr;
+            float candidate = (point - origin).sqrMagnitude;
+            if (candidate > distance)
+            {
+                distance = candidate;
+                result = point;
+            }
         }
-
-        return total;
+        return result;
     }
 
-    static int CountRadiusPeaks(float[] radii)
+    int InfinityLobeWinding(int start, int end)
     {
-        if (radii.Length < 5)
+        if (end - start < 6)
             return 0;
 
-        var maxRadius = 0f;
-        foreach (var r in radii)
-            maxRadius = Mathf.Max(maxRadius, r);
-
-        var threshold = maxRadius * 0.42f;
-        var peaks = 0;
-        var lastPeakIndex = -999;
-        for (var i = 1; i < radii.Length - 1; i++)
+        var min = _projectedScratch[start];
+        var max = min;
+        for (int i = start + 1; i < end; i++)
         {
-            if (radii[i] < threshold)
-                continue;
-
-            if (radii[i] < radii[i - 1] || radii[i] < radii[i + 1])
-                continue;
-
-            if (i - lastPeakIndex < 3)
-                continue;
-
-            peaks++;
-            lastPeakIndex = i;
+            min = Vector2.Min(min, _projectedScratch[i]);
+            max = Vector2.Max(max, _projectedScratch[i]);
         }
 
-        return peaks;
+        var extent = max - min;
+        float radius = extent.x * 0.5f;
+        if (radius < minInfinityLobeRadius || radius > maxInfinityLobeRadius || extent.y < extent.x * 0.18f)
+            return 0;
+
+        float sweep = PlanarSweep(_projectedScratch, start, end, (min + max) * 0.5f);
+        return Mathf.Abs(sweep) >= minInfinityLobeSweep ? (sweep > 0f ? 1 : -1) : 0;
     }
 
-    bool TryDetectSpiral(List<Vector3> points, out Vector3 center, out Vector3 normal)
+    bool DetectSpiral()
     {
-        return AnalyzeSpiral(points, strict: true, out center, out normal, out _);
-    }
-
-    bool AnalyzeSpiral(List<Vector3> points, bool strict, out Vector3 center, out Vector3 normal, out float turns)
-    {
-        center = default;
-        normal = Vector3.up;
-        turns = 0f;
-
-        var minPoints = strict ? minSpiralPoints : shapeHintMinPoints;
-        if (points.Count < minPoints)
+        int count = _detectScratch.Count;
+        if (count < minSpiralPoints)
             return false;
 
-        var openDistance = Vector3.Distance(points[0], points[^1]);
-        if (openDistance <= closeDistance)
-            return false;
+        var center = Vector3.zero;
+        foreach (var point in _detectScratch)
+            center += point;
+        center /= count;
 
-        center = Vector3.zero;
-        foreach (var p in points)
-            center += p;
-        center /= points.Count;
-
-        normal = ComputePlaneNormal(points, center);
+        var normal = ComputePlaneNormal(_detectScratch, center);
         if (normal.sqrMagnitude < 1e-6f)
             return false;
-        normal.Normalize();
 
-        BuildPlaneBasis(normal, out var axisU, out var axisV);
-        var projected = new Vector2[points.Count];
-        for (var i = 0; i < points.Count; i++)
-        {
-            var local = points[i] - center;
-            projected[i] = new Vector2(Vector3.Dot(local, axisU), Vector3.Dot(local, axisV));
-        }
-
-        turns = ComputeSpiralTurns(projected);
-        var minTurns = strict ? minSpiralTurns : minSpiralTurns * 0.72f;
-        var maxTurns = strict ? maxSpiralTurns : maxSpiralTurns * 1.05f;
-        if (turns < minTurns || turns > maxTurns)
+        BuildPlaneBasis(normal.normalized, out var axisU, out var axisV);
+        ProjectStroke(center, axisU, axisV);
+        float turns = Mathf.Abs(PlanarSweep(_projectedScratch, 0, count, Vector2.zero)) / 360f;
+        if (turns < minSpiralTurns || turns > maxSpiralTurns)
             return false;
 
-        var sampleCount = Mathf.Max(2, points.Count / 7);
-        var startRadius = AveragePlanarRadius(projected, 0, sampleCount);
-        var endRadius = AveragePlanarRadius(projected, points.Count - sampleCount, sampleCount);
+        int sampleCount = Mathf.Max(2, count / 7);
+        float startRadius = AveragePlanarRadius(_projectedScratch, 0, sampleCount);
+        float endRadius = AveragePlanarRadius(_projectedScratch, count - sampleCount, sampleCount);
         if (startRadius < minSpiralOuterRadius * 0.65f || startRadius > maxSpiralOuterRadius * 1.1f)
             return false;
 
-        var shrink = (startRadius - endRadius) / Mathf.Max(startRadius, 1e-4f);
-        var minShrink = strict ? minSpiralShrink : minSpiralShrink * 0.55f;
-        if (startRadius <= endRadius * 1.08f || shrink < minShrink)
-            return false;
-
-        if (!RadiusTrendsInward(projected, sampleCount))
-            return false;
-
-        return true;
+        float shrink = (startRadius - endRadius) / Mathf.Max(startRadius, 1e-4f);
+        return shrink >= minSpiralShrink && RadiusTrendsInward(_projectedScratch);
     }
 
-    static float ComputeSpiralTurns(Vector2[] points)
+    void ProjectStroke(Vector3 center, Vector3 axisU, Vector3 axisV)
     {
-        if (points.Length < 3)
-            return 0f;
-
-        var total = 0f;
-        var prev = Mathf.Atan2(points[0].y, points[0].x);
-        for (var i = 1; i < points.Length; i++)
+        _projectedScratch.Clear();
+        foreach (var point in _detectScratch)
         {
-            var curr = Mathf.Atan2(points[i].y, points[i].x);
-            total += Mathf.DeltaAngle(prev * Mathf.Rad2Deg, curr * Mathf.Rad2Deg) * Mathf.Deg2Rad;
-            prev = curr;
+            var local = point - center;
+            _projectedScratch.Add(new Vector2(Vector3.Dot(local, axisU), Vector3.Dot(local, axisV)));
         }
-
-        return Mathf.Abs(total) / (Mathf.PI * 2f);
     }
 
-    static float AveragePlanarRadius(Vector2[] points, int start, int count)
+    static float PlanarSweep(List<Vector2> points, int start, int end, Vector2 center)
     {
-        var end = Mathf.Min(start + count, points.Length);
+        float total = 0f;
+        var last = points[start] - center;
+        float previous = Mathf.Atan2(last.y, last.x) * Mathf.Rad2Deg;
+        for (int i = start + 1; i < end; i++)
+        {
+            var point = points[i] - center;
+            float current = Mathf.Atan2(point.y, point.x) * Mathf.Rad2Deg;
+            total += Mathf.DeltaAngle(previous, current);
+            previous = current;
+        }
+        return total;
+    }
+
+    static float AveragePlanarRadius(List<Vector2> points, int start, int count)
+    {
+        var end = Mathf.Min(start + count, points.Count);
         var sum = 0f;
         for (var i = start; i < end; i++)
             sum += points[i].magnitude;
         return sum / Mathf.Max(end - start, 1);
     }
 
-    static bool RadiusTrendsInward(Vector2[] points, int sampleCount)
+    static bool RadiusTrendsInward(List<Vector2> points)
     {
         var bucketCount = 4;
-        var bucketSize = points.Length / bucketCount;
+        var bucketSize = points.Count / bucketCount;
         if (bucketSize < 2)
             return true;
 
@@ -1313,7 +1021,7 @@ public class StaffSpellDrawer : MonoBehaviour
         for (var bucket = 1; bucket < bucketCount; bucket++)
         {
             var start = bucket * bucketSize;
-            if (start >= points.Length)
+            if (start >= points.Count)
                 break;
 
             var radius = AveragePlanarRadius(points, start, bucketSize);

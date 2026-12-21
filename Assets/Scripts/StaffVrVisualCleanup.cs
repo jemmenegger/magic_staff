@@ -1,48 +1,18 @@
-using System.Reflection;
 using UnityEngine;
 
-/// <summary>
-/// Hides Meta SDK menu-navigation laser rays (hand/controller/crystal OVRRayHelper).
-/// Hand and controller tracking + meshes are left visible.
-/// </summary>
+/// <summary>Hides the Meta SDK pointer visuals while retaining hand and controller tracking.</summary>
 public static class StaffVrVisualCleanup
 {
-    static readonly BindingFlags InstanceFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
     public static void Apply()
     {
-        DisableRayHelpers();
-        ClearHandRayHelpers();
-    }
+        // The SDK reactivates its assigned ray when it shows a controller or hand.
+        foreach (var controller in Object.FindObjectsByType<OVRControllerHelper>(FindObjectsInactive.Include))
+            controller.RayHelper = null;
 
-    static void DisableRayHelpers()
-    {
-        foreach (var behaviour in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
-        {
-            if (behaviour == null || behaviour.GetType().Name != "OVRRayHelper")
-                continue;
-
-            behaviour.enabled = false;
-            behaviour.gameObject.SetActive(false);
-        }
-    }
-
-    static void ClearHandRayHelpers()
-    {
         foreach (var hand in Object.FindObjectsByType<OVRHand>(FindObjectsInactive.Include))
-            SetMember(hand, typeof(OVRHand), "RayHelper", null);
-    }
+            hand.RayHelper = null;
 
-    static void SetMember(object target, System.Type type, string memberName, object value)
-    {
-        var field = type.GetField(memberName, InstanceFlags);
-        if (field != null)
-        {
-            field.SetValue(target, value);
-            return;
-        }
-
-        var property = type.GetProperty(memberName, InstanceFlags);
-        property?.SetValue(target, value);
+        foreach (var ray in Object.FindObjectsByType<OVRRayHelper>(FindObjectsInactive.Include))
+            ray.gameObject.SetActive(false);
     }
 }

@@ -4,6 +4,10 @@ using UnityEngine.Rendering;
 
 public sealed class StaffTutorialPlayback : MonoBehaviour
 {
+    const float SpellReleaseBeat = 1.68f;
+    const float SpellRestBeat = 1.35f;
+    const float SpectralImplosionDuration = 1.8f;
+
     [Serializable]
     public struct TrackedPose
     {
@@ -26,12 +30,14 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
         public int version;
         public float cueTime;
         public float[] cueTimes;
+        public float trailStartTime;
         public Sample[] samples;
     }
 
     Transform _staff;
     Transform _target;
     GameObject _wizard;
+    SkinnedMeshRenderer[] _wizardRenderers;
     StaffTutorialWizard _rig;
     StaffSpellDrawer _drawer;
     Transform _drawingTip;
@@ -43,6 +49,7 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
     Vector3 _lastSparklePoint;
     Take _take;
     float _duration;
+    float _loopDuration;
     float _started;
     int _sample;
     int _cue;
@@ -132,7 +139,26 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
             return;
         }
 
+        _wizardRenderers = renderers;
         _wizard.SetActive(false);
+    }
+
+    void PlaySpecterPuff()
+    {
+        if (_wizardRenderers is not { Length: > 0 })
+            return;
+
+        var bounds = _wizardRenderers[0].bounds;
+        foreach (var renderer in _wizardRenderers)
+            bounds.Encapsulate(renderer.bounds);
+
+        var extent = bounds.size;
+        float size = Mathf.Max(extent.y, Mathf.Max(extent.x, extent.z));
+        var center = bounds.center;
+        if (SpiderGroundQuery.TrySampleTerrainHeight(center, out var ground))
+            center.y = Mathf.Max(center.y, ground.y + bounds.extents.y * 0.35f);
+
+        SpiderSpawnFx.Instance?.PlaySpectralPuff(center, size, 0.86f);
     }
 
     static void ApplyMaterial(Renderer renderer, Material material, int count)
@@ -148,17 +174,26 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
     {
         _take = take;
         _lesson = lesson;
-        _cues = take.cueTimes is { Length: > 0 } ? take.cueTimes : new[] { take.cueTime };
         _duration = take.samples[^1].time;
         if (lesson > 0)
         {
             _duration = Mathf.Min(_duration, take.cueTime + 1.6f);
-            // The recordings include a still lead-in before the first gesture.
-            _trailStartTime = lesson == 2 ? 1.8f : 2.5f;
+            _trailStartTime = take.trailStartTime > 0f ? take.trailStartTime : lesson == 2 ? 1.8f : 2.5f;
+            _cues = new[] { take.cueTime + SpellReleaseBeat };
+            float effectEnd = _cues[0] + (lesson == 2 ? SpectralImplosionDuration : 0.8f);
+            _loopDuration = Mathf.Max(_duration + SpellRestBeat, effectEnd + 0.65f);
+        }
+        else
+        {
+            _cues = take.cueTimes is { Length: > 0 } ? take.cueTimes : new[] { take.cueTime };
+            _loopDuration = _duration + 0.8f;
         }
 
         if (_wizard != null)
+        {
             _wizard.SetActive(true);
+            PlaySpecterPuff();
+        }
         Restart();
     }
 
@@ -166,8 +201,11 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
     {
         _take = null;
         _staff.gameObject.SetActive(false);
-        if (_wizard != null)
+        if (_wizard != null && _wizard.activeSelf)
+        {
+            PlaySpecterPuff();
             _wizard.SetActive(false);
+        }
         ClearTrail();
     }
 
@@ -185,7 +223,7 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
             return;
 
         float time = Time.unscaledTime - _started;
-        if (time >= _duration + 0.8f)
+        if (time >= _loopDuration)
         {
             Restart();
             time = 0f;
@@ -198,10 +236,20 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
         var first = samples[_sample];
         var next = samples[Mathf.Min(_sample + 1, samples.Length - 1)];
         float t = Mathf.InverseLerp(first.time, next.time, Mathf.Min(time, _duration));
-        SetPose(_staff, first.staff, next.staff, t);
-        _rig?.Move();
+        if (_lesson > 0 && time > _duration)
+        {
+            // Settle back into the opener so the restart doesn't snap the arms into place.
+            first = new Sample { staff = InterpolatePose(first.staff, next.staff, t), tip = Vector3.Lerp(first.tip, next.tip, t) };
+            next = samples[0];
+            t = Mathf.SmoothStep(0f, 1f, (time - _duration) / SpellRestBeat);
+        }
 
-        var tip = transform.TransformPoint(Vector3.Lerp(first.tip, next.tip, t));
+        SetPose(_staff, first.staff, next.staff, t);
+        Vector3 tipOffset = first.staff.tracked && _rig != null
+            ? _rig.Move(Time.unscaledDeltaTime, Time.unscaledTime, _lesson > 0 && time > _take.cueTime)
+            : Vector3.zero;
+
+        var tip = transform.TransformPoint(Vector3.Lerp(first.tip, next.tip, t)) + tipOffset;
         UpdateDrawing(tip, first.staff.tracked && _lesson > 0 && time >= _trailStartTime && time <= _take.cueTime);
 
         while (_cue < _cues.Length && time >= _cues[_cue])
@@ -212,7 +260,7 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
             else if (_lesson == 1)
                 _eclipse?.PlaySpectralStrike(_target.position);
             else
-                _astral?.PlaySpectralImplosion(_target.position);
+                _astral?.PlaySpectralImplosion(_target.position, SpectralImplosionDuration);
         }
     }
 
@@ -260,10 +308,21 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
         target.gameObject.SetActive(from.tracked);
         if (!from.tracked)
             return;
-        if (!to.tracked)
-            to = from;
-        target.localPosition = Vector3.Lerp(from.position, to.position, t);
-        target.localRotation = Quaternion.Slerp(from.rotation, to.rotation, t);
+        var pose = InterpolatePose(from, to, t);
+        target.SetLocalPositionAndRotation(pose.position, pose.rotation);
+    }
+
+    static TrackedPose InterpolatePose(TrackedPose from, TrackedPose to, float t)
+    {
+        if (!from.tracked || !to.tracked)
+            return from;
+
+        return new TrackedPose
+        {
+            tracked = true,
+            position = Vector3.Lerp(from.position, to.position, t),
+            rotation = Quaternion.Slerp(from.rotation, to.rotation, t)
+        };
     }
 
 }

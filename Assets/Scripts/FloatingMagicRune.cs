@@ -63,11 +63,13 @@ public class FloatingMagicRune : MonoBehaviour
     float _driftPhase;
     Transform _resolvedLookTarget;
     AudioSource _audio;
+    AudioSource _revealAudio;
     ParticleSystem _motes;
     Material _moteMaterial;
 
     bool _hidden;
     Renderer[] _hiddenRenderers;
+    MeshRenderer[] _plateMeshes;
 
     public void HideUntilReveal()
     {
@@ -77,7 +79,32 @@ public class FloatingMagicRune : MonoBehaviour
             renderer.forceRenderingOff = true;
     }
 
-    public void Reveal(AudioClip spawnClip)
+    public void PrepareForReveal(AudioClip spawnClip)
+    {
+        _plateMeshes = GetComponentsInChildren<MeshRenderer>();
+        EnsureAudio();
+        EnsureMotes();
+        if (spawnClip == null || _revealAudio != null)
+            return;
+
+        if (spawnClip.loadState == AudioDataLoadState.Unloaded)
+            spawnClip.LoadAudioData();
+
+        var sound = new GameObject("Rune Reveal Sound");
+        sound.transform.SetParent(transform, false);
+        _revealAudio = sound.AddComponent<AudioSource>();
+        _revealAudio.playOnAwake = false;
+        _revealAudio.spatialBlend = 1f;
+        _revealAudio.spatialize = true;
+        _revealAudio.spread = 0f;
+        _revealAudio.dopplerLevel = 0f;
+        _revealAudio.minDistance = 1.4f;
+        _revealAudio.maxDistance = 14f;
+        _revealAudio.clip = spawnClip;
+        _revealAudio.volume = 0.60f;
+    }
+
+    public void Reveal()
     {
         if (!_hidden)
             return;
@@ -87,7 +114,7 @@ public class FloatingMagicRune : MonoBehaviour
             renderer.forceRenderingOff = false;
 
         var bounds = new Bounds(transform.position, Vector3.zero);
-        var meshes = GetComponentsInChildren<MeshRenderer>();
+        var meshes = _plateMeshes ?? GetComponentsInChildren<MeshRenderer>();
         if (meshes.Length > 0)
         {
             bounds = meshes[0].bounds;
@@ -99,25 +126,19 @@ public class FloatingMagicRune : MonoBehaviour
         float puffSize = Mathf.Clamp(Mathf.Max(size.x, Mathf.Max(size.y, size.z)) * 0.55f, 0.10f, 0.38f);
         SpiderSpawnFx.Instance?.PlaySpectralPuff(bounds.center, puffSize, 0.48f);
 
-        EnsureAudio();
-        EnsureMotes();
+        _audio?.Play();
+        if (_motes != null)
+        {
+            _motes.GetComponent<ParticleSystemRenderer>().forceRenderingOff = false;
+            if (!_motes.isPlaying)
+                _motes.Play(true);
+        }
 
-        if (spawnClip == null)
-            return;
-
-        var sound = new GameObject("Rune Reveal Sound");
-        sound.transform.SetParent(transform, false);
-        sound.transform.position = bounds.center;
-        var source = sound.AddComponent<AudioSource>();
-        source.playOnAwake = false;
-        source.spatialBlend = 1f;
-        source.spatialize = true;
-        source.spread = 0f;
-        source.dopplerLevel = 0f;
-        source.minDistance = 1.4f;
-        source.maxDistance = 14f;
-        source.PlayOneShot(spawnClip, 0.60f);
-        Destroy(sound, spawnClip.length + 0.1f);
+        if (_revealAudio != null)
+        {
+            _revealAudio.transform.position = bounds.center;
+            _revealAudio.Play();
+        }
     }
 
     void Awake()
@@ -309,7 +330,7 @@ public class FloatingMagicRune : MonoBehaviour
         _audio.dopplerLevel = 0f;
         _audio.playOnAwake = false;
 
-        if (!_audio.isPlaying)
+        if (!_hidden && !_audio.isPlaying)
             _audio.Play();
     }
 
@@ -368,7 +389,10 @@ public class FloatingMagicRune : MonoBehaviour
 
         _moteMaterial = StaffQuestVfxUtil.CreateParticleMaterial(moteColor, additive: true);
         StaffQuestVfxUtil.ConfigureParticleRenderer(_motes, _moteMaterial, additive: true);
-        _motes.Play(true);
+        if (_hidden)
+            _motes.GetComponent<ParticleSystemRenderer>().forceRenderingOff = true;
+        else
+            _motes.Play(true);
     }
 
     void OnDestroy()

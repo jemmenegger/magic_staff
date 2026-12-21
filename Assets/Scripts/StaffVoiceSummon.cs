@@ -47,7 +47,7 @@ public class StaffVoiceSummon : MonoBehaviour
     [SerializeField] string astralIntents = "astroimplosion,astro_implosion,astral_implosion,astral,astro";
     [SerializeField] string astralKeywords = "astro implosion,astroimplosion,astral implosion,astral,astro";
 
-    [SerializeField] float drawWindowSeconds = 8f;
+    [SerializeField] float drawWindowSeconds = 5.33f;
     [SerializeField] bool listenContinuously = true;
 
     [Header("Voice SDK")]
@@ -495,8 +495,6 @@ public class StaffVoiceSummon : MonoBehaviour
 
         if (!spellDrawer.IsDrawingArmed)
             spellDrawer.ArmDrawing(drawWindowSeconds);
-        else
-            spellDrawer.ExtendComboWindow(drawWindowSeconds);
 
         spellDrawer.NotifyEclipseVoice();
         SpellInputAccepted?.Invoke();
@@ -519,8 +517,6 @@ public class StaffVoiceSummon : MonoBehaviour
 
         if (!spellDrawer.IsDrawingArmed)
             spellDrawer.ArmDrawing(drawWindowSeconds);
-        else
-            spellDrawer.ExtendComboWindow(drawWindowSeconds);
 
         spellDrawer.NotifyAstralVoice();
         SpellInputAccepted?.Invoke();

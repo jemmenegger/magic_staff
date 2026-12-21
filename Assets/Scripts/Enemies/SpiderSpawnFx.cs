@@ -135,13 +135,30 @@ public class SpiderSpawnFx : MonoBehaviour
         burst.Smoke.Play();
     }
 
-    public void PlayGroundDust(Vector3 center)
+    public void PlayGroundDust(Vector3 center, float radius)
     {
         Warmup();
         _groundDust.transform.position = center;
         if (!_groundDust.isPlaying)
             _groundDust.Play();
-        _groundDust.Emit(5);
+
+        var terrains = Terrain.activeTerrains;
+        float angle = Random.Range(0f, Mathf.PI * 2f);
+        const int puffCount = 8;
+        for (int i = 0; i < puffCount; i++)
+        {
+            float distance = radius * (i % 2 == 0 ? 0.78f : 0.50f);
+            var position = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * distance;
+            if (SpiderGroundQuery.TrySampleTerrainHeight(position, terrains, out var ground))
+                position = ground;
+
+            _groundDust.Emit(new ParticleSystem.EmitParams
+            {
+                position = position + Vector3.up * 0.36f,
+                startSize = radius * Random.Range(0.58f, 0.74f)
+            }, 1);
+            angle += Mathf.PI * 2f / puffCount;
+        }
     }
 
     void PrepareExtraSmoke()
@@ -163,15 +180,17 @@ public class SpiderSpawnFx : MonoBehaviour
 
         var dust = new GameObject("Astral Ground Dust");
         dust.transform.SetParent(transform, false);
-        var dustColor = new Color(0.54f, 0.45f, 0.38f);
+        var dustColor = new Color(0.30f, 0.30f, 0.30f);
         _dustMat = StaffQuestVfxUtil.CreateParticleMaterial(Color.white);
         _groundDust = BuildSmokeParticle(dust.transform, 0.46f, dustColor, _dustMat);
         var main = _groundDust.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 0.8f);
-        main.startColor = new Color(1f, 0.85f, 0.72f, 0.28f);
-        main.maxParticles = 15;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.48f, 0.9f);
+        main.startColor = new Color(0.75f, 0.75f, 0.75f, 0.58f);
+        main.maxParticles = 48;
         var emission = _groundDust.emission;
         emission.enabled = false;
+        var shape = _groundDust.shape;
+        shape.enabled = false;
     }
 
     void ActivateBurst(Vector3 groundPoint, float scale, bool playSound)

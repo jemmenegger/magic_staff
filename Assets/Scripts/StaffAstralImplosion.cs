@@ -109,7 +109,7 @@ public class StaffAstralImplosion : MonoBehaviour
         Warmup();
 
         var ground = SnapToGround(hiddenPosition);
-        var auraRoot = CreateAuraVisual(ground);
+        var auraRoot = CreateAuraVisual(ground, auraLifetime);
         if (auraRoot != null)
             Destroy(auraRoot, 0.2f);
 
@@ -126,32 +126,32 @@ public class StaffAstralImplosion : MonoBehaviour
         Physics.Raycast(ground + Vector3.up * 0.5f, Vector3.down, out _, 4f, ~0, QueryTriggerInteraction.Ignore);
     }
 
-    public void PlayImplosion(Vector3 center)
+    public void PlayImplosion(Vector3 center, bool impactHeightResolved = false)
     {
         if (_activeEffects >= maxConcurrentEffects)
             return;
 
         Warmup();
-        StartCoroutine(ImplosionRoutine(center));
+        StartCoroutine(ImplosionRoutine(center, impactHeightResolved));
     }
 
-    public void PlaySpectralImplosion(Vector3 center)
+    public void PlaySpectralImplosion(Vector3 center, float duration)
     {
-        var aura = CreateAuraVisual(SnapToGround(center));
+        var aura = CreateAuraVisual(SnapToGround(center), duration);
         StaffQuestVfxUtil.TintSpectral(aura);
-        Destroy(aura, auraLifetime);
+        Destroy(aura, duration);
     }
 
-    IEnumerator ImplosionRoutine(Vector3 center)
+    IEnumerator ImplosionRoutine(Vector3 center, bool impactHeightResolved)
     {
         _activeEffects++;
         GameObject auraRoot = null;
         try
         {
-            center = SnapToGround(center);
+            center = impactHeightResolved ? center + Vector3.up * groundOffset : SnapToGround(center);
             yield return null;
 
-            auraRoot = CreateAuraVisual(center);
+            auraRoot = CreateAuraVisual(center, auraLifetime);
             PlayOuterSpaceAudio(center);
 
             var pulled = GatherSpiders(center);
@@ -211,7 +211,7 @@ public class StaffAstralImplosion : MonoBehaviour
 
     void ApplyDamageTick(Vector3 center)
     {
-        SpiderSpawnFx.Instance?.PlayGroundDust(center);
+        SpiderSpawnFx.Instance?.PlayGroundDust(center, auraVisualRadius * 0.47f);
         var spiders = SpiderEnemy.AllActive;
         for (int i = 0; i < spiders.Count; i++)
         {
@@ -492,7 +492,7 @@ public class StaffAstralImplosion : MonoBehaviour
             8f * Time.deltaTime);
     }
 
-    GameObject CreateAuraVisual(Vector3 center)
+    GameObject CreateAuraVisual(Vector3 center, float duration)
     {
         EnsureMaterials();
 
@@ -521,10 +521,10 @@ public class StaffAstralImplosion : MonoBehaviour
         rimLight.range = rimLightRange;
         rimLight.shadows = LightShadows.None;
 
-        CreateAuraParticles(root.transform);
-        CreateAccretionRing(root.transform);
+        CreateAuraParticles(root.transform, duration);
+        CreateAccretionRing(root.transform, duration);
         CreateMagicSparks(root.transform);
-        StartCoroutine(FadeLightsRoutine(darkLight, rimLight));
+        StartCoroutine(FadeLightsRoutine(darkLight, rimLight, duration));
         return root;
     }
 
@@ -574,7 +574,7 @@ public class StaffAstralImplosion : MonoBehaviour
         renderer.receiveShadows = false;
     }
 
-    void CreateAccretionRing(Transform parent)
+    void CreateAccretionRing(Transform parent, float duration)
     {
         EnsureMaterials();
 
@@ -587,7 +587,7 @@ public class StaffAstralImplosion : MonoBehaviour
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
         var main = ps.main;
-        main.duration = auraLifetime;
+        main.duration = duration;
         main.loop = true;
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.05f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.55f);
@@ -684,7 +684,7 @@ public class StaffAstralImplosion : MonoBehaviour
         Destroy(go, 1.4f);
     }
 
-    void CreateAuraParticles(Transform parent)
+    void CreateAuraParticles(Transform parent, float duration)
     {
         EnsureMaterials();
 
@@ -695,7 +695,7 @@ public class StaffAstralImplosion : MonoBehaviour
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
         var main = ps.main;
-        main.duration = auraLifetime;
+        main.duration = duration;
         main.loop = true;
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.85f, 1.45f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0.08f, 0.42f);
@@ -756,13 +756,11 @@ public class StaffAstralImplosion : MonoBehaviour
             _voidMat = StaffQuestVfxUtil.CreateParticleMaterial(new Color(0.008f, 0.004f, 0.018f, 0.96f), alphaBlend: true);
     }
 
-    IEnumerator FadeLightsRoutine(Light darkLight, Light rimLight)
+    IEnumerator FadeLightsRoutine(Light darkLight, Light rimLight, float duration)
     {
         var darkStart = darkLight != null ? darkLight.intensity : 0f;
         var rimStart = rimLight != null ? rimLight.intensity : 0f;
         var elapsed = 0f;
-        var duration = auraLifetime;
-
         while (elapsed < duration)
         {
             elapsed += Time.deltaTime;

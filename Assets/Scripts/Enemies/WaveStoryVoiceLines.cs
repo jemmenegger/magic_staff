@@ -15,9 +15,9 @@ public class WaveStoryVoiceLines : MonoBehaviour
     [SerializeField] Vector2 introReminderDelayRange = new(15f, 20f);
     [SerializeField] AudioClip[] introReminderClips = System.Array.Empty<AudioClip>();
     [Tooltip("Pause after \"begin\" before voiceline 2.")]
-    [SerializeField] float beginDelaySeconds = 4f;
+    [SerializeField] float beginDelaySeconds = 1f;
     [Tooltip("Pause after a wave ends before the next story line.")]
-    [SerializeField] float postWaveDelaySeconds = 5f;
+    [SerializeField] float postWaveDelaySeconds = 1f;
     [SerializeField] AudioClip voiceline1;
     [SerializeField] AudioClip voiceline2;
     [SerializeField] AudioClip voiceline3;
@@ -53,9 +53,18 @@ public class WaveStoryVoiceLines : MonoBehaviour
     Transform _narratorAnchor;
     AudioSource _source;
     AudioReverbFilter _reverbFilter;
+    AudioDistortionFilter _drawDistortion;
+    AudioLowPassFilter _drawLowPass;
+    AudioEchoFilter _drawEcho;
+    float _drawBlend;
+    float _drawPitch;
+    float _drawDistortionLevel;
+    float _drawLowPassHz;
+    float _drawEchoWetMix;
     readonly Queue<AudioClip> _queue = new();
     bool _isPlayingQueue;
     float _narratorEchoUntil;
+    float _nextResponseTime;
     AudioClip _openingLine;
     AudioClip _fadingReminder;
 
@@ -72,6 +81,8 @@ public class WaveStoryVoiceLines : MonoBehaviour
     public bool ShouldFilterVoiceEcho => IsPlaying || Time.unscaledTime < _narratorEchoUntil;
 
     public void QueueTutorialLine(AudioClip clip) => EnqueueLine(clip);
+
+    public void DeferAfterInteraction() => _nextResponseTime = Time.unscaledTime + 1f;
 
     public void FadeOpeningPrompt() => FadeLine(_openingLine);
 
@@ -184,6 +195,7 @@ public class WaveStoryVoiceLines : MonoBehaviour
 
     void HandleWavesBegun()
     {
+        DeferAfterInteraction();
         EnqueueLineDelayed(voiceline2, beginDelaySeconds);
     }
 
@@ -221,7 +233,7 @@ public class WaveStoryVoiceLines : MonoBehaviour
     IEnumerator EnqueueLineDelayedRoutine(AudioClip clip, float delaySeconds)
     {
         if (delaySeconds > 0f)
-            yield return new WaitForSeconds(delaySeconds);
+            yield return new WaitForSecondsRealtime(delaySeconds);
 
         EnqueueLine(clip);
     }
@@ -251,6 +263,9 @@ public class WaveStoryVoiceLines : MonoBehaviour
             if (clip == null || _source == null)
                 continue;
 
+            while (Time.unscaledTime < _nextResponseTime)
+                yield return null;
+
             _source.clip = clip;
             _source.volume = volume;
             UpdateNarratorPosition();
@@ -270,6 +285,33 @@ public class WaveStoryVoiceLines : MonoBehaviour
     void LateUpdate()
     {
         UpdateNarratorPosition();
+        UpdateDrawAudio(Time.unscaledDeltaTime);
+    }
+
+    void UpdateDrawAudio(float deltaTime)
+    {
+        const float blendSeconds = 0.25f;
+        float target = SpellDrawSlowMotion.IsActive ? 1f : 0f;
+        if (_drawBlend == target)
+            return;
+
+        _drawBlend = Mathf.MoveTowards(_drawBlend, target, deltaTime / blendSeconds);
+        ApplyDrawAudio(_drawBlend);
+    }
+
+    void ApplyDrawAudio(float blend)
+    {
+        _source.pitch = Mathf.Lerp(1f, _drawPitch, blend);
+        _drawDistortion.distortionLevel = _drawDistortionLevel * blend;
+        _drawLowPass.cutoffFrequency = Mathf.Lerp(22000f, _drawLowPassHz, blend);
+        _drawEcho.wetMix = _drawEchoWetMix * blend;
+        bool enabled = blend > 0f;
+        if (_drawEcho.enabled != enabled)
+        {
+            _drawDistortion.enabled = enabled;
+            _drawLowPass.enabled = enabled;
+            _drawEcho.enabled = enabled;
+        }
     }
 
     void UpdateNarratorPosition()
@@ -303,6 +345,19 @@ public class WaveStoryVoiceLines : MonoBehaviour
         _source.maxDistance = maxDistance;
         _source.priority = 64;
         _source.dopplerLevel = 0f;
+
+        var ambient = FindAnyObjectByType<StaffAmbientAudio>();
+        _drawPitch = ambient != null ? ambient.DrawWindowPitch : 0.88f;
+        _drawDistortionLevel = (ambient != null ? ambient.DrawWindowDistortion : 0.32f) * 0.5f;
+        _drawLowPassHz = ambient != null ? Mathf.Max(4200f, ambient.DrawWindowLowPassHz) : 4200f;
+        _drawEchoWetMix = (ambient != null ? ambient.DrawWindowEchoWetMix : 0.48f) * 0.35f;
+        _drawDistortion = anchorGo.AddComponent<AudioDistortionFilter>();
+        _drawLowPass = anchorGo.AddComponent<AudioLowPassFilter>();
+        _drawEcho = anchorGo.AddComponent<AudioEchoFilter>();
+        _drawEcho.delay = ambient != null ? ambient.DrawWindowEchoDelayMs : 340f;
+        _drawEcho.decayRatio = ambient != null ? ambient.DrawWindowEchoDecay : 0.38f;
+        _drawEcho.dryMix = 1f;
+        ApplyDrawAudio(0f);
 
         if (enableReverb)
         {

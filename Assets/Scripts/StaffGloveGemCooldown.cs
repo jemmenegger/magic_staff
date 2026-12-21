@@ -35,9 +35,7 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
     [Header("Ready audio")]
     [SerializeField] AudioClip readyClip;
-    [SerializeField] AudioClip queuedClip;
     [SerializeField] float readyVolume = 0.85f;
-    [SerializeField] float queuedVolume = 0.72f;
     [SerializeField] float readyMinDistance = 0.06f;
     [SerializeField] float readyMaxDistance = 10f;
 
@@ -128,7 +126,6 @@ public class StaffGloveGemCooldown : MonoBehaviour
 
         _queuePulseStartTime = Time.time;
         _queuePulseEndsAt = Time.time + queuedPulseSeconds;
-        PlayQueuedSound();
     }
 
     void TryLateResolve()
@@ -204,15 +201,6 @@ public class StaffGloveGemCooldown : MonoBehaviour
             return;
 
         _readyAudio.PlayOneShot(readyClip, readyVolume);
-    }
-
-    void PlayQueuedSound()
-    {
-        var clip = queuedClip != null ? queuedClip : readyClip;
-        if (clip == null || !EnsureReadyAudio())
-            return;
-
-        _readyAudio.PlayOneShot(clip, queuedVolume);
     }
 
     bool EnsureReadyAudio()

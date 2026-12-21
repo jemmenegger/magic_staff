@@ -106,12 +106,13 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         PreloadClips(strikeClips);
     }
 
-    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded = null)
+    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded = null,
+        bool impactHeightResolved = false)
     {
         if (_activeStrikes >= maxConcurrentStrikes)
             return;
 
-        StartCoroutine(StrikeRoutine(impactPoint, impactNormal, onBoltLanded));
+        StartCoroutine(StrikeRoutine(impactPoint, impactNormal, onBoltLanded, impactHeightResolved));
     }
 
     public void PlaySpectralStrike(Vector3 impactPoint)
@@ -119,12 +120,14 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         StartCoroutine(StrikeRoutineInternal(impactPoint, Vector3.up, spectral: true));
     }
 
-    IEnumerator StrikeRoutine(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded)
+    IEnumerator StrikeRoutine(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded,
+        bool impactHeightResolved)
     {
         _activeStrikes++;
         try
         {
-            yield return StrikeRoutineInternal(impactPoint, impactNormal, onBoltLanded: onBoltLanded);
+            yield return StrikeRoutineInternal(impactPoint, impactNormal, onBoltLanded: onBoltLanded,
+                impactHeightResolved: impactHeightResolved);
         }
         finally
         {
@@ -133,23 +136,13 @@ public class StaffEclipseLightningStrike : MonoBehaviour
     }
 
     IEnumerator StrikeRoutineInternal(Vector3 impactPoint, Vector3 impactNormal, bool spectral = false,
-        System.Action onBoltLanded = null)
+        System.Action onBoltLanded = null, bool impactHeightResolved = false)
     {
         EnsureMaterials();
 
         var normal = impactNormal.sqrMagnitude > 1e-6f ? impactNormal.normalized : Vector3.up;
-        if (SpiderGroundQuery.TrySampleTerrainHeight(impactPoint, out var terrainPoint))
-        {
-            impactPoint = terrainPoint;
-            normal = Vector3.up;
-        }
-        else if (snapImpactToGround)
-        {
-            var groundPoint = SnapImpactToGround(impactPoint, normal);
-            if (groundPoint != impactPoint)
-                normal = Vector3.up;
-            impactPoint = groundPoint;
-        }
+        if (!impactHeightResolved)
+            impactPoint = ResolveGroundImpact(impactPoint, ref normal);
 
         var skyOrigin = impactPoint + Vector3.up * strikeHeight;
         var direction = (impactPoint - skyOrigin).normalized;
@@ -859,6 +852,23 @@ public class StaffEclipseLightningStrike : MonoBehaviour
             if (clip != null && clip.loadState != AudioDataLoadState.Loaded)
                 clip.LoadAudioData();
         }
+    }
+
+    Vector3 ResolveGroundImpact(Vector3 point, ref Vector3 normal)
+    {
+        if (SpiderGroundQuery.TrySampleTerrainHeight(point, out var terrainPoint))
+        {
+            normal = Vector3.up;
+            return terrainPoint;
+        }
+
+        if (!snapImpactToGround)
+            return point;
+
+        var groundPoint = SnapImpactToGround(point, normal);
+        if (groundPoint != point)
+            normal = Vector3.up;
+        return groundPoint;
     }
 
     Vector3 SnapImpactToGround(Vector3 point, Vector3 normal)

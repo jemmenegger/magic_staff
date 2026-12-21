@@ -17,9 +17,14 @@ public class StaffLightningPostFX : MonoBehaviour
     [SerializeField] float pulseDuration = 0.32f;
 
     Bloom _bloom;
+    ColorAdjustments _colors;
+    float _sceneSaturation;
+    bool _sceneSaturationOverride;
+    bool _drawingFocus;
     Coroutine _pulse;
 
     public static StaffLightningPostFX Instance => _instance;
+    public static bool IsDrawingFocusActive => _instance != null && _instance._drawingFocus;
 
     void Awake()
     {
@@ -29,7 +34,30 @@ public class StaffLightningPostFX : MonoBehaviour
             volume = GetComponent<Volume>();
 
         if (volume != null && volume.profile != null)
+        {
             volume.profile.TryGet(out _bloom);
+            volume.profile.TryGet(out _colors);
+        }
+    }
+
+    public bool SetDrawingFocus(bool active)
+    {
+        if (_colors == null || _drawingFocus == active)
+            return _drawingFocus;
+
+        _drawingFocus = active;
+        if (active)
+        {
+            _sceneSaturation = _colors.saturation.value;
+            _sceneSaturationOverride = _colors.saturation.overrideState;
+            _colors.saturation.Override(-100f);
+        }
+        else
+        {
+            _colors.saturation.value = _sceneSaturation;
+            _colors.saturation.overrideState = _sceneSaturationOverride;
+        }
+        return _drawingFocus;
     }
 
     void OnDestroy()

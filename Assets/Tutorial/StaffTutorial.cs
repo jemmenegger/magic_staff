@@ -9,10 +9,15 @@ public sealed class StaffTutorial : MonoBehaviour
     const float SpawnBeat = 2f;
     const float SuccessBeat = 1f;
     const float RevealBeat = 0.5f;
+    const float SpecterSummonDelay = 3f;
+    const float SpecterAudioMinDistance = 3f;
+    const float SpecterAudioMaxDistance = 22f;
+    static readonly Vector3 SpecterAudioOffset = Vector3.up * 1.1f;
 
     [SerializeField] TextAsset[] takes;
     [SerializeField] Shader ghostShader;
     [SerializeField, Min(1f)] float specterScale = 4f;
+    [SerializeField] float specterYawOffset;
     [SerializeField] GameObject wizardModel;
     [SerializeField] TextAsset wizardGrip;
     [SerializeField] GameObject dummyModel;
@@ -27,6 +32,9 @@ public sealed class StaffTutorial : MonoBehaviour
     [SerializeField] AudioClip[] dummySpawnClips;
     [SerializeField] AudioClip specterLoopClip;
     [SerializeField, Range(0f, 1f)] float specterLoopVolume = 0.16f;
+    [SerializeField] AudioClip specterSummonClip;
+    [SerializeField] AudioClip specterDismissClip;
+    [SerializeField, Range(0f, 1f)] float specterCueVolume = 0.45f;
     [SerializeField, Min(5f)] float reminderDelay = 18f;
 
     WaveDirector _director;
@@ -51,11 +59,12 @@ public sealed class StaffTutorial : MonoBehaviour
     float _lastInteraction;
     bool _practice;
     bool _canCompleteLesson;
-    bool _passed;
+    float _lessonPassedAt = -1f;
     bool _mutedVoice;
 
     public bool HasStarted { get; private set; }
     public bool InputLocked { get; private set; }
+    bool LessonPassed => _lessonPassedAt >= 0f;
 
     void Awake()
     {
@@ -124,6 +133,7 @@ public sealed class StaffTutorial : MonoBehaviour
         HasStarted = true;
         InputLocked = true;
         _drawer.CancelForTutorialNarration();
+        _narrator.DeferAfterInteraction();
         _lessonRoutine = StartCoroutine(RunLessons(staff.transform));
         return true;
     }
@@ -132,7 +142,8 @@ public sealed class StaffTutorial : MonoBehaviour
     {
         _demo = SpawnAtAnchor("Staff Tutorial", wizardSpawn);
         _dummy = SpawnAtAnchor("Tutorial Training Dummy", dummySpawn);
-        _demo.transform.rotation = FaceTarget(_demo.transform, _dummy.transform);
+        _demo.transform.rotation = FaceTarget(_demo.transform, _dummy.transform)
+            * Quaternion.Euler(0f, specterYawOffset, 0f);
         CreateDummyMesh();
         _dummy.SetActive(false);
 
@@ -146,7 +157,7 @@ public sealed class StaffTutorial : MonoBehaviour
         {
             var sound = new GameObject("Specter Ambience");
             sound.transform.SetParent(_demo.transform, false);
-            sound.transform.localPosition = Vector3.up * 1.1f;
+            sound.transform.localPosition = SpecterAudioOffset;
             _specterAudio = sound.AddComponent<AudioSource>();
             _specterAudio.playOnAwake = false;
             _specterAudio.clip = specterLoopClip;
@@ -154,8 +165,8 @@ public sealed class StaffTutorial : MonoBehaviour
             _specterAudio.volume = specterLoopVolume;
             _specterAudio.spatialBlend = 1f;
             _specterAudio.spatialize = true;
-            _specterAudio.minDistance = 3f;
-            _specterAudio.maxDistance = 22f;
+            _specterAudio.minDistance = SpecterAudioMinDistance;
+            _specterAudio.maxDistance = SpecterAudioMaxDistance;
             _specterAudio.rolloffMode = AudioRolloffMode.Linear;
             _specterAudio.dopplerLevel = 0f;
         }
@@ -247,23 +258,24 @@ public sealed class StaffTutorial : MonoBehaviour
         while (_playback == null)
             yield return null;
 
-        _playback.Play(_motion[0], 0);
-        _specterAudio?.Play();
-        yield return new WaitForSecondsRealtime(RevealBeat);
-
         for (_lesson = 0; _lesson < _motion.Length; _lesson++)
         {
-            _passed = false;
+            _lessonPassedAt = -1f;
             _hits = 0;
             _canCompleteLesson = false;
             InputLocked = true;
             _drawer.CancelForTutorialNarration();
+            if (_lesson == 0)
+                yield return new WaitForSecondsRealtime(SpecterSummonDelay);
+            _playback.Play(_motion[_lesson], _lesson);
+            _specterAudio?.Play();
+            PlaySpecterCue(specterSummonClip);
+            yield return new WaitForSecondsRealtime(RevealBeat);
             var dummySoundLength = SetDummyVisible(true);
-            if (_lesson != 0)
-                _playback.Play(_motion[_lesson], _lesson);
             var prefix = ClipPrefixes[_lesson];
 
-            yield return new WaitForSecondsRealtime(Mathf.Max(SpawnBeat, dummySoundLength));
+            float introBeat = _lesson == 0 ? Mathf.Max(SpawnBeat, dummySoundLength) : SuccessBeat - RevealBeat;
+            yield return new WaitForSecondsRealtime(introBeat);
             yield return PlayLine($"{prefix}_Intro");
             InputLocked = false;
             _canCompleteLesson = true;
@@ -272,14 +284,14 @@ public sealed class StaffTutorial : MonoBehaviour
             {
                 yield return new WaitForSecondsRealtime(RevealBeat);
                 var rune = _lesson == 1 ? eclipsePlate : astralPlate;
-                rune?.Reveal(runeSpawnClip);
+                rune?.Reveal();
             }
             int lastReminder = -1;
 
-            while (!_passed)
+            while (!LessonPassed)
             {
                 yield return null;
-                if (_passed || Time.unscaledTime - _lastInteraction < reminderDelay || _narrator.IsPlaying)
+                if (LessonPassed || Time.unscaledTime - _lastInteraction < reminderDelay || _narrator.IsPlaying)
                     continue;
 
                 lastReminder = WaveStoryVoiceLines.ChooseReminder(3, lastReminder);
@@ -289,15 +301,17 @@ public sealed class StaffTutorial : MonoBehaviour
 
             _canCompleteLesson = false;
             if (_lesson == 2)
-                yield return new WaitForSecondsRealtime(0.65f);
+                yield return new WaitUntil(() => Time.unscaledTime >= _lessonPassedAt + 0.65f);
             SetDummyVisible(false);
-            yield return new WaitForSecondsRealtime(SuccessBeat);
+            yield return new WaitUntil(() => Time.unscaledTime >= _lessonPassedAt + SuccessBeat);
+            _playback.HideDemo();
+            _specterAudio?.Stop();
+            PlaySpecterCue(specterDismissClip);
             yield return PlayLine($"{prefix}_Success");
         }
 
+        yield return new WaitForSecondsRealtime(SuccessBeat);
         _playback.enabled = false;
-        _playback.HideDemo();
-        _specterAudio?.Stop();
         _practice = true;
         SetDummyVisible(true);
         _lastInteraction = Time.unscaledTime;
@@ -317,6 +331,11 @@ public sealed class StaffTutorial : MonoBehaviour
     {
         yield return null;
         CreateDemo(staff);
+        yield return null;
+        eclipsePlate?.PrepareForReveal(runeSpawnClip);
+        yield return null;
+        astralPlate?.PrepareForReveal(runeSpawnClip);
+        yield return null;
         if (dummySpawnClips != null)
         {
             foreach (var clip in dummySpawnClips)
@@ -327,10 +346,17 @@ public sealed class StaffTutorial : MonoBehaviour
             }
         }
 
-        foreach (var clip in new[] { specterLoopClip, runeSpawnClip })
+        foreach (var clip in new[] { specterLoopClip, specterSummonClip, specterDismissClip })
             if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
                 clip.LoadAudioData();
         StaffSpatialSfxPool.Warmup();
+    }
+
+    void PlaySpecterCue(AudioClip clip)
+    {
+        var position = _demo.transform.TransformPoint(SpecterAudioOffset);
+        StaffSpatialSfxPool.TryPlay(clip, position, specterCueVolume, SpecterAudioMinDistance,
+            SpecterAudioMaxDistance, Vector2.one, rolloff: AudioRolloffMode.Linear);
     }
 
     IEnumerator PlayLine(string suffix, bool reminder = false, Action onStarted = null)
@@ -363,30 +389,33 @@ public sealed class StaffTutorial : MonoBehaviour
     void HandleInteraction()
     {
         _lastInteraction = Time.unscaledTime;
-        if (_reminderClip != null)
+        _narrator.DeferAfterInteraction();
+        if (_reminderClip != null && !SpellDrawSlowMotion.IsActive)
             _narrator.FadeLine(_reminderClip);
     }
 
     void HandleBeamHit(Collider hit)
     {
-        if (!_canCompleteLesson || _passed || _lesson != 0 || hit != _practiceTarget)
+        if (!_canCompleteLesson || LessonPassed || _lesson != 0 || hit != _practiceTarget)
             return;
 
         HandleInteraction();
         _hits++;
-        _passed = _hits >= 3;
-        if (_passed)
+        if (_hits >= 3)
+        {
+            _lessonPassedAt = Time.unscaledTime;
             SetDummyVisible(false);
+        }
     }
 
     void HandleSpellImpact(StaffSummonKind spell)
     {
-        if (_canCompleteLesson && !_passed
+        if (_canCompleteLesson && !LessonPassed
             && ((_lesson == 1 && spell == StaffSummonKind.InfinityEclipse)
                 || (_lesson == 2 && spell == StaffSummonKind.SpiralAstral)))
         {
             HandleInteraction();
-            _passed = true;
+            _lessonPassedAt = Time.unscaledTime;
             if (_lesson == 1)
                 SetDummyVisible(false);
         }

@@ -1072,6 +1072,12 @@ MonoBehaviour:
   - {fileID: 8300000, guid: b46c3296786968d428e7c9b2a017725d, type: 3}
   - {fileID: 8300000, guid: ff36e6094c840184485b583113363e67, type: 3}
   - {fileID: 8300000, guid: 6089a4dc368e3a14c84ff7ba42b9b7cf, type: 3}
+  magicEscapeClips:
+  - {fileID: 8300000, guid: 0a4cacad31324c72acd8d4809fc62763, type: 3}
+  - {fileID: 8300000, guid: 3229677ffb614ef6a7bca096ad2ef66b, type: 3}
+  - {fileID: 8300000, guid: ecda92d157d44871a641d78a700fe780, type: 3}
+  - {fileID: 8300000, guid: 74351ddb12bb4edd8d2d17948548d7ea, type: 3}
+  - {fileID: 8300000, guid: c24e0448c60c418b9764187d621ec9f4, type: 3}
   impactVolume: 0.95
   impactMinDistance: 1.5
   impactMaxDistance: 48

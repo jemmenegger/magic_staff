@@ -12,7 +12,8 @@ public static class StaffSpatialSfxPool
         Footstep,
         Vocal,
         Impact,
-        Combat
+        Combat,
+        ImpactTail
     }
 
     struct ActiveVoice
@@ -27,6 +28,7 @@ public static class StaffSpatialSfxPool
     const int MaxFootsteps = 4;
     const int MaxVocals = 2;
     const int MaxImpacts = 3;
+    const int MaxImpactTails = 3;
     const float ImpactMinGap = 0.09f;
 
     static Transform _root;
@@ -45,9 +47,10 @@ public static class StaffSpatialSfxPool
         bool spatialize = true,
         float spatialBlend = 1f,
         AudioRolloffMode rolloff = AudioRolloffMode.Logarithmic,
-        float spread = 0f)
+        float spread = 0f,
+        float playbackGain = 1f)
     {
-        if (clip == null || volume <= 0.001f)
+        if (clip == null || volume <= 0.001f || playbackGain <= 0f)
             return false;
 
         if (clip.loadState != AudioDataLoadState.Loaded)
@@ -75,7 +78,10 @@ public static class StaffSpatialSfxPool
         source.playOnAwake = false;
 
         var pitch = SpellDrawSlowMotionAudio.ConfigureSpatialOneShot(source.gameObject, source, pitchRange);
-        source.Play();
+        if (Mathf.Approximately(playbackGain, 1f))
+            source.Play();
+        else
+            source.PlayOneShot(clip, playbackGain);
 
         var lifetime = SpellDrawSlowMotionAudio.OneShotLifetime(clip, pitch, category == Category.Impact ? 0.1f : 0.05f);
         _active.Add(new ActiveVoice
@@ -99,6 +105,7 @@ public static class StaffSpatialSfxPool
         var footsteps = 0;
         var vocals = 0;
         var impacts = 0;
+        var impactTails = 0;
         for (var i = 0; i < _active.Count; i++)
         {
             switch (_active[i].Category)
@@ -106,6 +113,7 @@ public static class StaffSpatialSfxPool
                 case Category.Footstep: footsteps++; break;
                 case Category.Vocal: vocals++; break;
                 case Category.Impact: impacts++; break;
+                case Category.ImpactTail: impactTails++; break;
             }
         }
 
@@ -114,6 +122,7 @@ public static class StaffSpatialSfxPool
             Category.Footstep => footsteps < MaxFootsteps,
             Category.Vocal => vocals < MaxVocals,
             Category.Impact => impacts < MaxImpacts && Time.unscaledTime - _lastImpactTime >= ImpactMinGap,
+            Category.ImpactTail => impactTails < MaxImpactTails,
             _ => true
         };
     }

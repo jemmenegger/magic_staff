@@ -53,7 +53,10 @@ public class SpiderGoalSpit : MonoBehaviour
 
     [Header("Impact")]
     [SerializeField] AudioClip[] impactClips;
+    [SerializeField] AudioClip[] magicEscapeClips;
     [SerializeField] float impactVolume = 0.95f;
+    [SerializeField, Min(0f)] float impactPlaybackGain = 1.7f;
+    [SerializeField, Min(0f)] float magicEscapeGain = 1f;
     [SerializeField] float impactMinDistance = 1.5f;
     [SerializeField] float impactMaxDistance = 48f;
     [Tooltip("Extra volume at long range so hits on the distant crystal stay audible.")]
@@ -557,6 +560,7 @@ public class SpiderGoalSpit : MonoBehaviour
     void PreloadImpactClips()
     {
         PreloadClips(impactClips);
+        PreloadClips(magicEscapeClips);
     }
 
     static void PreloadClips(AudioClip[] clips)
@@ -625,18 +629,27 @@ public class SpiderGoalSpit : MonoBehaviour
 
         var pitch = Random.Range(impactPitchRange.x, impactPitchRange.y);
         var spatialVolume = ComputeImpactVolume(position) * (1f + playerImpactMix);
-        StaffSpatialSfxPool.TryPlay(
+        if (PlayImpactLayer(clip, position, spatialVolume, pitch, StaffSpatialSfxPool.Category.Impact, impactPlaybackGain))
+            PlayImpactLayer(PickRandomClip(magicEscapeClips), position, spatialVolume, pitch,
+                StaffSpatialSfxPool.Category.ImpactTail, magicEscapeGain);
+    }
+
+    bool PlayImpactLayer(AudioClip clip, Vector3 position, float volume, float pitch,
+        StaffSpatialSfxPool.Category category, float gain)
+    {
+        return StaffSpatialSfxPool.TryPlay(
             clip,
             position,
-            spatialVolume,
+            volume,
             impactMinDistance,
             impactMaxDistance,
             new Vector2(pitch, pitch),
-            StaffSpatialSfxPool.Category.Impact,
+            category,
             spatialize: true,
             spatialBlend: 1f,
             rolloff: AudioRolloffMode.Logarithmic,
-            spread: 16f);
+            spread: 16f,
+            playbackGain: gain);
     }
 
     float ComputeImpactVolume(Vector3 position)

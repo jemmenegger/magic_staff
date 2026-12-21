@@ -53,7 +53,9 @@ Shader "MageStaffVR/Tutorial Ghost"
 
             float Hash(float2 cell)
             {
-                return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+                float3 p = frac(cell.xyx * float3(0.1031, 0.1030, 0.0973));
+                p += dot(p, p.yzx + 33.33);
+                return frac((p.x + p.y) * p.z);
             }
 
             float FlowNoise(float2 coordinates)
@@ -70,25 +72,29 @@ Shader "MageStaffVR/Tutorial Ghost"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float3 local = (input.positionWS - _SpecterOrigin.xyz) / max(_SpecterScale, 0.01);
                 float time = _Time.y;
-                float2 flow = float2((local.x + local.z * 0.71) * 5.2, local.y * 3.7);
-                flow.y -= time * 2.0;
-                float broad = FlowNoise(flow + float2(sin(local.y * 5.0 - time * 2.2) * 0.7, 0.0));
-                float fine = FlowNoise(flow * float2(2.1, 1.55) + float2(broad * 2.0, -time * 0.8));
-                half wisps = smoothstep(0.47, 0.85, broad * 0.68 + fine * 0.32);
+                float2 flow = float2((local.x + local.z * 0.61) * 7.0, local.y * 2.8 - time * 2.6);
+                float sway = sin(local.y * 5.2 - time * 2.3) * 0.65;
+                half broad = FlowNoise(flow + float2(sway, 0.0));
+                half fine = FlowNoise(flow * float2(2.4, 1.45) + float2(broad * 2.2, -time * 1.2));
+                half flame = saturate(broad * 0.62h + fine * 0.38h);
+                half wisps = smoothstep(0.32h, 0.69h, flame);
+                half hottest = smoothstep(0.59h, 0.84h, flame);
 
                 half3 normal = normalize(input.normalWS);
                 half3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
                 half rim = 1.0h - saturate(dot(normal, view));
                 rim *= rim;
-                half lightSide = saturate(dot(normal, normalize(half3(-0.35h, 0.65h, 0.45h))));
-                half footFade = smoothstep(-0.02, 0.38 + broad * 0.16, local.y);
+                half lightSide = saturate(dot(normal, half3(-0.404h, 0.751h, 0.520h)));
+                half footFade = smoothstep(-0.04, 0.50 + broad * 0.24, local.y);
+                half edgeFlame = rim * lerp(0.25h, 1.0h, wisps);
+                half breakup = lerp(0.43h, 1.0h, smoothstep(0.20h, 0.53h, flame));
 
-                half alpha = saturate((0.19h + 0.28h * lightSide + 0.30h * wisps + 0.50h * rim)
-                    * _Color.a * footFade);
-                half3 shaded = _Color.rgb * (0.22h + 0.55h * lightSide);
-                half3 coldGlow = lerp(_Color.rgb, half3(0.66h, 0.92h, 1.0h), rim * 0.65h);
-                half3 glow = coldGlow * (1.25h * wisps + 1.7h * rim);
-                return half4((shaded + glow) * alpha, alpha);
+                half alpha = saturate((0.25h + 0.26h * lightSide + 0.24h * wisps + 0.58h * edgeFlame)
+                    * _Color.a * footFade * breakup);
+                half3 body = lerp(half3(0.07h, 0.12h, 0.40h), _Color.rgb, lightSide * 0.66h + wisps * 0.23h);
+                half3 cyan = lerp(_Color.rgb, half3(0.78h, 1.0h, 1.0h), max(hottest, edgeFlame));
+                half3 emission = cyan * (wisps * 0.7h + hottest * 2.2h + edgeFlame * 2.4h);
+                return half4((body + emission) * alpha, alpha);
             }
             ENDHLSL
         }

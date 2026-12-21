@@ -57,10 +57,12 @@ public static class SpiderGroundQuery
             : point;
     }
 
-    public static bool TrySampleTerrainHeight(Vector3 worldPosition, out Vector3 point)
+    public static bool TrySampleTerrainHeight(Vector3 worldPosition, out Vector3 point) =>
+        TrySampleTerrainHeight(worldPosition, Terrain.activeTerrains, out point);
+
+    public static bool TrySampleTerrainHeight(Vector3 worldPosition, Terrain[] terrains, out Vector3 point)
     {
         point = default;
-        var terrains = Terrain.activeTerrains;
         if (terrains == null || terrains.Length == 0)
             return false;
 

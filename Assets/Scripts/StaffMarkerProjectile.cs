@@ -33,12 +33,15 @@ public class StaffMarkerProjectile : MonoBehaviour
     [SerializeField] float castConfirmHapticDuration = 0.05f;
 
     [Header("Probe")]
-    [SerializeField] float speed = 10f;
-    [SerializeField] float maxRange = 35f;
+    [SerializeField] float speed = 24f;
+    [SerializeField] float maxRange = 52f;
     [Tooltip("Invisible hit volume — increase to make impacts easier to land.")]
     [SerializeField] float hitProbeRadius = 0.6f;
     [SerializeField] float hitSkinOffset = 0.008f;
     [SerializeField] LayerMask hitMask = ~0;
+
+    readonly RaycastHit[] _probeHits = new RaycastHit[16];
+    readonly RaycastHit[] _rayHits = new RaycastHit[16];
 
     AudioSource _chargeAudio;
     Coroutine _fireRoutine;
@@ -117,37 +120,32 @@ public class StaffMarkerProjectile : MonoBehaviour
             var position = origin;
             var traveled = 0f;
             var stuck = false;
+            var boundaryImpact = false;
             var impactPoint = origin + direction * maxRange;
             var impactNormal = Vector3.up;
+            var boundaryLayer = LayerMask.NameToLayer(StaffSpellBoundary.LayerName);
+            var boundaryMask = boundaryLayer >= 0 ? 1 << boundaryLayer : 0;
 
             while (!stuck && traveled < maxRange)
             {
                 var step = Mathf.Min(speed * Time.deltaTime, maxRange - traveled);
 
-                if (Physics.SphereCast(
-                        position,
-                        hitProbeRadius,
-                        direction,
-                        out var hit,
-                        step,
-                        hitMask,
-                        QueryTriggerInteraction.Ignore))
+                var hitSolid = TryGetSolidImpact(position, direction, step, out var hit);
+                var boundaryDistance = hitSolid ? hit.distance : step;
+                if (TryGetBoundaryImpact(position, direction, boundaryDistance, boundaryMask, out var boundaryPoint))
                 {
-                    if (IsValidImpactCollider(hit.collider))
-                    {
-                        ResolveImpact(hit, ref impactPoint, ref impactNormal);
-                        impactPoint += impactNormal * hitSkinOffset;
-                        stuck = true;
-                        break;
-                    }
+                    impactPoint = boundaryPoint;
+                    boundaryImpact = true;
+                    stuck = true;
+                    break;
+                }
 
-                    var skip = hit.distance + 0.02f;
-                    if (skip <= 1e-4f)
-                        break;
-
-                    traveled += skip;
-                    position = origin + direction * traveled;
-                    continue;
+                if (hitSolid)
+                {
+                    ResolveImpact(hit, ref impactPoint, ref impactNormal);
+                    impactPoint += impactNormal * hitSkinOffset;
+                    stuck = true;
+                    break;
                 }
 
                 traveled += step;
@@ -156,13 +154,72 @@ public class StaffMarkerProjectile : MonoBehaviour
             }
 
             if (stuck)
-                PlaySummonAtImpact(kind, impactPoint, impactNormal);
+                PlaySummonAtImpact(kind, impactPoint, impactNormal, boundaryImpact);
         }
         finally
         {
             StopChargeHaptics();
             _fireRoutine = null;
         }
+    }
+
+    bool TryGetSolidImpact(Vector3 position, Vector3 direction, float distance, out RaycastHit closest)
+    {
+        // Let the wide probe catch targets without grazing the rising terrain below a level cast.
+        closest = default;
+        var probeCount = Physics.SphereCastNonAlloc(position, hitProbeRadius, direction, _probeHits, distance,
+            hitMask, QueryTriggerInteraction.Ignore);
+        var probes = _probeHits;
+        if (probeCount == probes.Length)
+        {
+            probes = Physics.SphereCastAll(position, hitProbeRadius, direction, distance, hitMask,
+                QueryTriggerInteraction.Ignore);
+            probeCount = probes.Length;
+        }
+
+        float nearest = float.PositiveInfinity;
+        for (int i = 0; i < probeCount; i++)
+        {
+            var hit = probes[i];
+            if (hit.distance >= nearest || hit.collider is TerrainCollider || !IsValidImpactCollider(hit.collider))
+                continue;
+            nearest = hit.distance;
+            closest = hit;
+        }
+
+        var rayCount = Physics.RaycastNonAlloc(position, direction, _rayHits, Mathf.Min(distance, nearest),
+            hitMask, QueryTriggerInteraction.Ignore);
+        var rays = _rayHits;
+        if (rayCount == rays.Length)
+        {
+            rays = Physics.RaycastAll(position, direction, Mathf.Min(distance, nearest), hitMask,
+                QueryTriggerInteraction.Ignore);
+            rayCount = rays.Length;
+        }
+
+        for (int i = 0; i < rayCount; i++)
+        {
+            var hit = rays[i];
+            if (hit.distance >= nearest || hit.collider is not TerrainCollider)
+                continue;
+            nearest = hit.distance;
+            closest = hit;
+        }
+
+        return closest.collider != null;
+    }
+
+    bool TryGetBoundaryImpact(Vector3 position, Vector3 direction, float distance, int mask, out Vector3 point)
+    {
+        point = default;
+        if (mask == 0 ||
+            !Physics.SphereCast(position, hitProbeRadius, direction, out var hit, distance, mask, QueryTriggerInteraction.Collide) ||
+            !hit.collider.TryGetComponent<StaffSpellBoundary>(out var boundary) ||
+            !boundary.isActiveAndEnabled)
+            return false;
+
+        point = boundary.ResolveImpactPoint(hit.point);
+        return true;
     }
 
     IEnumerator ChargeWindUpRoutine()
@@ -281,15 +338,15 @@ public class StaffMarkerProjectile : MonoBehaviour
             : impactNormal;
     }
 
-    void PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal)
+    void PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal, bool boundaryImpact)
     {
         switch (kind)
         {
             case StaffSummonKind.InfinityEclipse:
-                eclipseStrike?.PlayStrike(impactPoint, impactNormal, NotifyEclipseImpact);
+                eclipseStrike?.PlayStrike(impactPoint, impactNormal, NotifyEclipseImpact, impactHeightResolved: boundaryImpact);
                 break;
             case StaffSummonKind.SpiralAstral:
-                astralImplosion?.PlayImplosion(impactPoint);
+                astralImplosion?.PlayImplosion(impactPoint, impactHeightResolved: boundaryImpact);
                 SpellImpacted?.Invoke(kind);
                 break;
         }
