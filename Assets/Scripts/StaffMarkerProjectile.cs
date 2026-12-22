@@ -42,6 +42,7 @@ public class StaffMarkerProjectile : MonoBehaviour
 
     AudioSource _chargeAudio;
     Coroutine _fireRoutine;
+    System.Action<int, string> _markerResult;
     Coroutine _releaseHapticRoutine;
     Coroutine _castConfirmHapticRoutine;
 
@@ -85,20 +86,26 @@ public class StaffMarkerProjectile : MonoBehaviour
     {
         if (_fireRoutine != null)
         {
+            _markerResult?.Invoke(-1, "superseded_marker");
             StopCoroutine(_fireRoutine);
             StopChargeHaptics();
         }
 
-        _fireRoutine = StartCoroutine(FireRoutine(kind));
+        var result = StaffTrialTelemetry.RecordRitualRelease(kind);
+        _markerResult = result;
+        _fireRoutine = StartCoroutine(FireRoutine(kind, result));
         PulseCastConfirmHaptic();
     }
 
-    IEnumerator FireRoutine(StaffSummonKind kind)
+    IEnumerator FireRoutine(StaffSummonKind kind, System.Action<int, string> result)
     {
         try
         {
             if (launchPoint == null)
+            {
+                result?.Invoke(-1, "no_launch_point");
                 yield break;
+            }
 
             PlayChargeSound();
 
@@ -109,7 +116,10 @@ public class StaffMarkerProjectile : MonoBehaviour
 
             var direction = GetLaunchDirection();
             if (direction.sqrMagnitude < 1e-6f)
+            {
+                result?.Invoke(-1, "invalid_launch_direction");
                 yield break;
+            }
 
             var origin = launchPoint.position;
             var position = origin;
@@ -154,12 +164,15 @@ public class StaffMarkerProjectile : MonoBehaviour
             }
 
             if (stuck)
-                PlaySummonAtImpact(kind, impactPoint, impactNormal);
+                PlaySummonAtImpact(kind, impactPoint, impactNormal, result);
+            else
+                result?.Invoke(0, "marker_missed_environment");
         }
         finally
         {
             StopChargeHaptics();
             _fireRoutine = null;
+            _markerResult = null;
         }
     }
 
@@ -279,15 +292,22 @@ public class StaffMarkerProjectile : MonoBehaviour
             : impactNormal;
     }
 
-    void PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal)
+    void PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal,
+        System.Action<int, string> result)
     {
         switch (kind)
         {
             case StaffSummonKind.InfinityEclipse:
-                eclipseStrike?.PlayStrike(impactPoint, impactNormal);
+                if (eclipseStrike != null)
+                    eclipseStrike.PlayStrike(impactPoint, impactNormal, result: result);
+                else
+                    result?.Invoke(-1, "eclipse_effect_unavailable");
                 break;
             case StaffSummonKind.SpiralAstral:
-                astralImplosion?.PlayImplosion(impactPoint);
+                if (astralImplosion != null)
+                    astralImplosion.PlayImplosion(impactPoint, result: result);
+                else
+                    result?.Invoke(-1, "astral_effect_unavailable");
                 break;
         }
     }

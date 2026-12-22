@@ -110,20 +110,23 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         PreloadClips(impactClips);
     }
 
-    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal)
+    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal, System.Action<int, string> result = null)
     {
         if (_activeStrikes >= maxConcurrentStrikes)
+        {
+            result?.Invoke(-1, "eclipse_effect_limit");
             return;
+        }
 
-        StartCoroutine(StrikeRoutine(impactPoint, impactNormal));
+        StartCoroutine(StrikeRoutine(impactPoint, impactNormal, result));
     }
 
-    IEnumerator StrikeRoutine(Vector3 impactPoint, Vector3 impactNormal)
+    IEnumerator StrikeRoutine(Vector3 impactPoint, Vector3 impactNormal, System.Action<int, string> result)
     {
         _activeStrikes++;
         try
         {
-            yield return StrikeRoutineInternal(impactPoint, impactNormal);
+            yield return StrikeRoutineInternal(impactPoint, impactNormal, result);
         }
         finally
         {
@@ -131,7 +134,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         }
     }
 
-    IEnumerator StrikeRoutineInternal(Vector3 impactPoint, Vector3 impactNormal)
+    IEnumerator StrikeRoutineInternal(Vector3 impactPoint, Vector3 impactNormal, System.Action<int, string> result)
     {
         EnsureMaterials();
 
@@ -167,7 +170,7 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         Destroy(flarePs.gameObject, 0.35f);
 
         PlayStrikeSound();
-        TriggerGroundImpact(impactPoint, normal, sparkPs);
+        TriggerGroundImpact(impactPoint, normal, sparkPs, result);
 
         var headDistance = 0f;
         var travelDone = false;
@@ -241,7 +244,8 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         Destroy(boltRoot);
     }
 
-    void TriggerGroundImpact(Vector3 impactPoint, Vector3 normal, ParticleSystem sparkPs)
+    void TriggerGroundImpact(Vector3 impactPoint, Vector3 normal, ParticleSystem sparkPs,
+        System.Action<int, string> result)
     {
         if (sparkPs != null)
         {
@@ -252,7 +256,8 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         lightningPostFx ??= StaffLightningPostFX.Instance;
         lightningPostFx?.PulseLightning();
 
-        KillSpidersInRadius(impactPoint);
+        int spidersHit = KillSpidersInRadius(impactPoint);
+        result?.Invoke(spidersHit, "eclipse_area");
         SpawnGroundImpactFx(impactPoint, normal);
     }
 
@@ -734,10 +739,12 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         return light;
     }
 
-    void KillSpidersInRadius(Vector3 center)
+    int KillSpidersInRadius(Vector3 center)
     {
         if (killRadius <= 0f)
-            return;
+            return 0;
+
+        int targets = 0;
 
         var radiusSqr = killRadius * killRadius;
         var spiders = SpiderEnemy.AllActive;
@@ -752,8 +759,12 @@ public class StaffEclipseLightningStrike : MonoBehaviour
                 delta.y = 0f;
 
             if (delta.sqrMagnitude <= radiusSqr)
+            {
                 spider.DieFromLightning(center);
+                targets++;
+            }
         }
+        return targets;
     }
 
     void PlayStrikeSound()
