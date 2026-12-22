@@ -68,6 +68,8 @@ public class StaffMarkerProjectile : MonoBehaviour
             astralImplosion = GetComponent<StaffAstralImplosion>();
 
         EnsureChargeAudio();
+        if (chargeClip != null && chargeClip.loadState == AudioDataLoadState.Unloaded)
+            chargeClip.LoadAudioData();
     }
 
     Transform FindTransform(params string[] names)

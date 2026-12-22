@@ -1,15 +1,15 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(WaveDirector), typeof(WaveStoryVoiceLines))]
 public sealed class StaffTutorial : MonoBehaviour
 {
     static readonly string[] ClipPrefixes = { "QuickAttack", "Eclipse", "Astral" };
-    const float SpawnBeat = 2f;
     const float SuccessBeat = 1f;
     const float RevealBeat = 0.5f;
-    const float SpecterSummonDelay = 3f;
+    const float SpecterSummonDelay = 1f;
     const float SpecterAudioMinDistance = 3f;
     const float SpecterAudioMaxDistance = 22f;
     static readonly Vector3 SpecterAudioOffset = Vector3.up * 1.1f;
@@ -54,6 +54,7 @@ public sealed class StaffTutorial : MonoBehaviour
     Material _targetMaterial;
     Material _hayMaterial;
     AudioClip _reminderClip;
+    readonly Dictionary<string, AudioClip> _voiceClips = new();
     int _lesson;
     int _hits;
     float _lastInteraction;
@@ -70,6 +71,34 @@ public sealed class StaffTutorial : MonoBehaviour
     {
         eclipsePlate?.HideUntilReveal();
         astralPlate?.HideUntilReveal();
+    }
+
+    void Start() => StartCoroutine(PreloadTutorialVoice());
+
+    IEnumerator PreloadTutorialVoice()
+    {
+        yield return PreloadLine("Welcome");
+        foreach (var prefix in ClipPrefixes)
+        {
+            yield return PreloadLine($"{prefix}_Intro");
+            yield return PreloadLine($"{prefix}_Success");
+            for (int i = 1; i <= 3; i++)
+                yield return PreloadLine($"{prefix}_Reminder{i:00}");
+        }
+        yield return PreloadLine("Practice_Reminder01");
+        yield return PreloadLine("Practice_Reminder02");
+    }
+
+    IEnumerator PreloadLine(string suffix)
+    {
+        var request = Resources.LoadAsync<AudioClip>($"TutorialVoice/Tutorial_{suffix}");
+        yield return request;
+        if (request.asset is AudioClip clip)
+        {
+            _voiceClips[suffix] = clip;
+            if (clip.loadState == AudioDataLoadState.Unloaded)
+                clip.LoadAudioData();
+        }
     }
 
     public bool TryStartTrial()
@@ -235,20 +264,20 @@ public sealed class StaffTutorial : MonoBehaviour
         _practiceTarget = collider;
     }
 
-    float SetDummyVisible(bool visible)
+    void SetDummyVisible(bool visible)
     {
         if (_dummy == null || _dummy.activeSelf == visible)
-            return 0f;
+            return;
 
         var position = _dummy.transform.position + Vector3.up * 0.45f;
         _dummy.SetActive(visible);
         SpiderSpawnFx.Instance?.PlaySpectralPuff(position, 1.4f, 0.52f);
 
         if (!visible || dummySpawnClips == null || dummySpawnClips.Length == 0)
-            return 0f;
+            return;
 
         var clip = dummySpawnClips[UnityEngine.Random.Range(0, dummySpawnClips.Length)];
-        return StaffSpatialSfxPool.TryPlay(clip, position, 0.78f, 1.5f, 14f, Vector2.one) ? clip.length : 0f;
+        StaffSpatialSfxPool.TryPlay(clip, position, 0.78f, 1.5f, 14f, Vector2.one);
     }
 
     IEnumerator RunLessons(Transform staff)
@@ -271,11 +300,10 @@ public sealed class StaffTutorial : MonoBehaviour
             _specterAudio?.Play();
             PlaySpecterCue(specterSummonClip);
             yield return new WaitForSecondsRealtime(RevealBeat);
-            var dummySoundLength = SetDummyVisible(true);
+            SetDummyVisible(true);
             var prefix = ClipPrefixes[_lesson];
 
-            float introBeat = _lesson == 0 ? Mathf.Max(SpawnBeat, dummySoundLength) : SuccessBeat - RevealBeat;
-            yield return new WaitForSecondsRealtime(introBeat);
+            yield return new WaitForSecondsRealtime(SuccessBeat - RevealBeat);
             yield return PlayLine($"{prefix}_Intro");
             InputLocked = false;
             _canCompleteLesson = true;
@@ -364,7 +392,8 @@ public sealed class StaffTutorial : MonoBehaviour
         while (_narrator.IsPlaying)
             yield return null;
 
-        var clip = Resources.Load<AudioClip>($"TutorialVoice/Tutorial_{suffix}");
+        if (!_voiceClips.TryGetValue(suffix, out var clip))
+            clip = Resources.Load<AudioClip>($"TutorialVoice/Tutorial_{suffix}");
         if (clip == null)
         {
             onStarted?.Invoke();

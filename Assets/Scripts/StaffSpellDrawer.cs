@@ -100,6 +100,8 @@ public class StaffSpellDrawer : MonoBehaviour
     Coroutine _drawingFadeRoutine;
     float _lastRecognizeTime = -999f;
     float _armedUntil;
+    float _voiceDeadline;
+    bool _allowedRecognitionGrace;
     SpellCheck _checks;
     TrailDrawState _trailDrawState = TrailDrawState.Default;
     bool _drawingLoopActive;
@@ -112,6 +114,7 @@ public class StaffSpellDrawer : MonoBehaviour
     int _castingTraceLayer;
 
     public bool IsDrawingArmed => !requireVoiceArm || Time.time < _armedUntil;
+    public bool HasActiveDrawingSession => _trailSessionActive && IsDrawingArmed;
     void Awake()
     {
         if (penTip == null)
@@ -164,8 +167,15 @@ public class StaffSpellDrawer : MonoBehaviour
         if (WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
 
+        if (IsDrawingArmed)
+        {
+            ExtendComboWindow(seconds);
+            return;
+        }
+
         ClearComboState();
         _armedUntil = Time.time + seconds;
+        _voiceDeadline = Time.time + seconds * 0.5f;
         BeginTrailSession();
     }
 
@@ -175,33 +185,47 @@ public class StaffSpellDrawer : MonoBehaviour
         _armedUntil = Mathf.Max(_armedUntil, until);
     }
 
+    public void AllowPendingSpellRecognition()
+    {
+        if (!HasActiveDrawingSession || _allowedRecognitionGrace || Time.time >= _voiceDeadline)
+            return;
+
+        // Give the recognizer time to finish speech that began before the deadline.
+        _allowedRecognitionGrace = true;
+        _voiceDeadline = Mathf.Min(_armedUntil, _voiceDeadline + 1.5f);
+    }
+
     public void NotifyEclipseVoice()
     {
-        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
+        if (!HasActiveDrawingSession || WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
 
         if (eclipseCooldown != null && !eclipseCooldown.IsReady)
+            return;
+        if (CancelIfVoiceDeadlineExpired())
             return;
 
         _trailDrawState = TrailDrawState.InfinityEclipse;
         crystalSpell?.NotifyEclipseQueued();
         eclipseCooldown?.NotifySpellQueued();
-        ApplyTrailHintTint();
+        ApplyTrailSessionLook(_trailDrawState);
         RecordCheck(SpellCheck.EclipseVoice);
     }
 
     public void NotifyAstralVoice()
     {
-        if (WaveDirector.Instance?.IsTutorialInputLocked == true)
+        if (!HasActiveDrawingSession || WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
 
         if (astralCooldown != null && !astralCooldown.IsReady)
+            return;
+        if (CancelIfVoiceDeadlineExpired())
             return;
 
         _trailDrawState = TrailDrawState.SpiralAstral;
         crystalSpell?.NotifyAstralQueued();
         astralCooldown?.NotifySpellQueued();
-        ApplyTrailHintTint();
+        ApplyTrailSessionLook(_trailDrawState);
         RecordCheck(SpellCheck.AstralVoice);
     }
 
@@ -222,6 +246,9 @@ public class StaffSpellDrawer : MonoBehaviour
     void LateUpdate()
     {
         if (penTip == null)
+            return;
+
+        if (CancelIfVoiceDeadlineExpired())
             return;
 
         if (!IsDrawingArmed)
@@ -250,9 +277,9 @@ public class StaffSpellDrawer : MonoBehaviour
                 new Color(0.05f, 0.12f, 0.72f, alpha),
                 new Color(0.7f, 1.5f, 4.8f, 1f)),
             TrailDrawState.SpiralAstral => (
-                new Color(0.82f, 0.14f, 0.12f, alpha),
-                new Color(0.55f, 0.05f, 0.05f, alpha),
-                new Color(3.6f, 0.55f, 0.45f, 1f)),
+                new Color(1f, 0.26f, 0.16f, alpha),
+                new Color(0.86f, 0.11f, 0.08f, alpha),
+                new Color(2.2f, 0.43f, 0.28f, 1f)),
             _ => (
                 new Color(1f, 1f, 1f, alpha),
                 new Color(0.88f, 0.9f, 0.95f, alpha),
@@ -331,6 +358,16 @@ public class StaffSpellDrawer : MonoBehaviour
 
     bool HasCheck(SpellCheck check) => (_checks & check) == check;
 
+    bool CancelIfVoiceDeadlineExpired()
+    {
+        if (!_trailSessionActive || !requireVoiceArm || Time.time < _voiceDeadline ||
+            (_checks & (SpellCheck.EclipseVoice | SpellCheck.AstralVoice)) != SpellCheck.None)
+            return false;
+
+        CancelFailedSummon("No spell name recognized in the first half of the drawing window");
+        return true;
+    }
+
     bool RecordCheck(SpellCheck check)
     {
         if (HasCheck(check))
@@ -367,6 +404,8 @@ public class StaffSpellDrawer : MonoBehaviour
     {
         _checks = SpellCheck.None;
         _armedUntil = 0f;
+        _voiceDeadline = 0f;
+        _allowedRecognitionGrace = false;
         _trailDrawState = TrailDrawState.Default;
         _points.Clear();
         if (_trailSessionActive || _emitting)
@@ -608,14 +647,11 @@ public class StaffSpellDrawer : MonoBehaviour
         ApplyTrailHintTint(state);
     }
 
-    void ApplyTrailHintTint()
-    {
-        ApplyTrailHintTint(_trailDrawState);
-    }
-
     void ApplyTrailHintTint(TrailDrawState state)
     {
         SetMaterialTint(state);
+        if (_sparkleMaterial != null)
+            SetHdrColor(_sparkleMaterial, ColorsForState(state, trailAlpha).hdr);
         ApplySparkleLook(state);
     }
 

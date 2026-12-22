@@ -21,7 +21,7 @@ public class StaffVoiceSummon : MonoBehaviour
 {
     // Accept sequences made entirely of commands, since the narrator says them in sentences.
     static readonly Regex ReminderCommands = new(
-        @"\A\s*(?:(?<command>begin|unveil|eclipse(?:\s+of\s+the\s+seven\s+skies)?|(?:astral|astro)(?:\s+implosion)?)(?=$|[\s,.!?])[\s,.!?]*)+\z",
+        @"\A\s*(?:(?<command>begin|unveil|eclipse(?:\s+of(?:\s+the(?:\s+(?:seven|7|sun)(?:\s+skies)?)?)?)?|(?:astral|astro)(?:\s+implosion)?)(?=$|[\s,.!?])[\s,.!?]*)+\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     [Header("References")]
@@ -37,7 +37,7 @@ public class StaffVoiceSummon : MonoBehaviour
 
     [Header("Unveil (arm drawing — no crystal glow yet)")]
     [SerializeField] string armIntents = "unveil,invoke,available,unavailable";
-    [SerializeField] string armKeywords = "unveil,invoke,available,unavailable";
+    [SerializeField] string armKeywords = "unveil";
 
     [Header("Eclipse (say \"eclipse\" — draw ∞ before or after)")]
     [SerializeField] string eclipseIntents = "eclipse_of_the_seven_skies,eclipse";
@@ -104,7 +104,8 @@ public class StaffVoiceSummon : MonoBehaviour
         if (voiceExperience == null)
             return;
 
-        voiceExperience.VoiceEvents.OnPartialTranscription.RemoveListener(OnTranscription);
+        voiceExperience.VoiceEvents.OnPartialTranscription.RemoveListener(OnPartialTranscription);
+        voiceExperience.VoiceEvents.OnMinimumWakeThresholdHit.RemoveListener(OnSpeechDetected);
         voiceExperience.VoiceEvents.OnFullTranscription.RemoveListener(OnFullTranscription);
         voiceExperience.VoiceEvents.OnResponse.RemoveListener(OnResponse);
         voiceExperience.VoiceEvents.OnComplete.RemoveListener(OnVoiceComplete);
@@ -116,7 +117,8 @@ public class StaffVoiceSummon : MonoBehaviour
         if (!EnsureVoiceSetup())
             yield break;
 
-        voiceExperience.VoiceEvents.OnPartialTranscription.AddListener(OnTranscription);
+        voiceExperience.VoiceEvents.OnPartialTranscription.AddListener(OnPartialTranscription);
+        voiceExperience.VoiceEvents.OnMinimumWakeThresholdHit.AddListener(OnSpeechDetected);
         voiceExperience.VoiceEvents.OnFullTranscription.AddListener(OnFullTranscription);
         voiceExperience.VoiceEvents.OnResponse.AddListener(OnResponse);
         voiceExperience.VoiceEvents.OnComplete.AddListener(OnVoiceComplete);
@@ -227,6 +229,20 @@ public class StaffVoiceSummon : MonoBehaviour
 
     bool FilterReminderEcho => _narrator != null && _narrator.ShouldFilterVoiceEcho;
 
+    void OnSpeechDetected()
+    {
+        if (!_tutorialNarration)
+            spellDrawer?.AllowPendingSpellRecognition();
+    }
+
+    void OnPartialTranscription(string text)
+    {
+        if (!_tutorialNarration && FilterReminderEcho)
+            OnReminderTranscription(text, allowBegin: false);
+        else
+            OnTranscription(text);
+    }
+
     void OnFullTranscription(string text)
     {
         if (_tutorialNarration)
@@ -241,7 +257,7 @@ public class StaffVoiceSummon : MonoBehaviour
         OnReminderTranscription(text);
     }
 
-    void OnReminderTranscription(string text)
+    void OnReminderTranscription(string text, bool allowBegin = true)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
@@ -254,7 +270,7 @@ public class StaffVoiceSummon : MonoBehaviour
         {
             switch (command.Value.Split((char[])null, 2)[0].ToLowerInvariant())
             {
-                case "begin": TriggerBegin(); break;
+                case "begin" when allowBegin: TriggerBegin(); break;
                 case "unveil": TriggerArmDrawing(); break;
                 case "astro":
                 case "astral": TriggerAstral(); break;
@@ -321,6 +337,13 @@ public class StaffVoiceSummon : MonoBehaviour
         }
 
         var intent = response.GetIntentName();
+        var transcription = response.GetTranscription();
+        if (!string.IsNullOrWhiteSpace(transcription) &&
+            (ContainsAnyKeyword(transcription, _eclipseKeywordList) || ContainsAnyKeyword(transcription, _astralKeywordList)))
+        {
+            OnTranscription(transcription);
+            return;
+        }
 
         if (MatchesAnyIntent(intent, _beginIntentList))
         {
@@ -330,7 +353,8 @@ public class StaffVoiceSummon : MonoBehaviour
 
         if (MatchesAnyIntent(intent, _armIntentList))
         {
-            TriggerArmDrawing();
+            if (!string.IsNullOrWhiteSpace(transcription) && ContainsAnyKeyword(transcription, _armKeywordList))
+                TriggerArmDrawing();
             return;
         }
 
@@ -356,10 +380,7 @@ public class StaffVoiceSummon : MonoBehaviour
         }
 
         if (ContainsAnyKeyword(text, _armKeywordList))
-        {
             TriggerArmDrawing();
-            return;
-        }
 
         if (ContainsAnyKeyword(text, _eclipseKeywordList))
         {
@@ -483,7 +504,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
 
-        if (spellDrawer == null)
+        if (spellDrawer == null || !spellDrawer.HasActiveDrawingSession)
             return;
 
         if (eclipseCooldown != null && !eclipseCooldown.IsReady)
@@ -492,9 +513,6 @@ public class StaffVoiceSummon : MonoBehaviour
         if (Time.time - _lastEclipseTime < 0.75f)
             return;
         _lastEclipseTime = Time.time;
-
-        if (!spellDrawer.IsDrawingArmed)
-            spellDrawer.ArmDrawing(drawWindowSeconds);
 
         spellDrawer.NotifyEclipseVoice();
         SpellInputAccepted?.Invoke();
@@ -505,7 +523,7 @@ public class StaffVoiceSummon : MonoBehaviour
         if (WaveDirector.Instance?.IsTutorialInputLocked == true)
             return;
 
-        if (spellDrawer == null)
+        if (spellDrawer == null || !spellDrawer.HasActiveDrawingSession)
             return;
 
         if (astralCooldown != null && !astralCooldown.IsReady)
@@ -514,9 +532,6 @@ public class StaffVoiceSummon : MonoBehaviour
         if (Time.time - _lastAstralTime < 0.75f)
             return;
         _lastAstralTime = Time.time;
-
-        if (!spellDrawer.IsDrawingArmed)
-            spellDrawer.ArmDrawing(drawWindowSeconds);
 
         spellDrawer.NotifyAstralVoice();
         SpellInputAccepted?.Invoke();

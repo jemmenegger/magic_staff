@@ -29,7 +29,42 @@ public class WaveSpawnPrewarm : MonoBehaviour
 
     void Start()
     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        StartCoroutine(AlignStartingView());
+#endif
         StartCoroutine(PrewarmRoutine());
+    }
+
+    IEnumerator AlignStartingView()
+    {
+        var rig = FindAnyObjectByType<OVRCameraRig>();
+        if (rig == null)
+            yield break;
+
+        var forward = Vector3.ProjectOnPlane(rig.transform.forward, Vector3.up);
+        do
+        {
+            yield return null;
+        } while (rig != null && (!OVRPlugin.GetNodeOrientationTracked(OVRPlugin.Node.Head) ||
+                                 !OVRPlugin.GetNodePositionTracked(OVRPlugin.Node.Head)));
+
+        // Allow the floor/stage origin to settle before reading the initial head height.
+        yield return new WaitForSecondsRealtime(0.25f);
+
+        if (rig == null || rig.centerEyeAnchor == null)
+            yield break;
+
+        float headHeight = rig.centerEyeAnchor.position.y - rig.transform.position.y;
+        // A near-zero tracked head height indicates an eye-relative pose without usable floor height.
+        if (headHeight < 0.65f)
+            rig.transform.position += Vector3.up * (1.4f - headHeight);
+
+        var headsetForward = Vector3.ProjectOnPlane(rig.centerEyeAnchor.forward, Vector3.up);
+        if (headsetForward.sqrMagnitude >= 0.001f)
+        {
+            float yaw = Vector3.SignedAngle(headsetForward, forward, Vector3.up);
+            rig.transform.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * rig.transform.rotation;
+        }
     }
 
     void RunImmediateWarmup()
@@ -85,7 +120,7 @@ public class WaveSpawnPrewarm : MonoBehaviour
         StaffSpatialSfxPool.Warmup();
 
         foreach (var implosion in FindObjectsByType<StaffAstralImplosion>())
-            implosion.PrewarmEffect(firstSpawnPoint ?? hiddenEffectPosition);
+            implosion.PrewarmEffect(hiddenEffectPosition);
 
         yield return null;
         EnemySpawner.ResetFirstSpawnGateForPrewarm();

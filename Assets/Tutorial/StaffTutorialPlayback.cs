@@ -35,6 +35,8 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
     }
 
     Transform _staff;
+    Vector3 _drawingYawPivot;
+    static readonly Quaternion DrawingYaw = Quaternion.Euler(0f, -8f, 0f);
     Transform _target;
     GameObject _wizard;
     SkinnedMeshRenderer[] _wizardRenderers;
@@ -67,6 +69,8 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
         _astral = liveStaff.GetComponent<StaffAstralImplosion>();
         _staff = new GameObject("Demo Staff").transform;
         _staff.SetParent(transform, false);
+        // Recorded takes and the authored grip use the staff's original local frame.
+        var replayReference = liveStaff.Find("Staff Replay Reference") ?? liveStaff;
         foreach (var source in liveStaff.GetComponentsInChildren<MeshFilter>())
         {
             if (source.sharedMesh == null || source.GetComponent<MeshRenderer>() == null)
@@ -74,9 +78,9 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
 
             var mesh = new GameObject(source.name);
             mesh.transform.SetParent(_staff, false);
-            mesh.transform.localPosition = liveStaff.InverseTransformPoint(source.transform.position);
-            mesh.transform.localRotation = Quaternion.Inverse(liveStaff.rotation) * source.transform.rotation;
-            var scale = liveStaff.lossyScale;
+            mesh.transform.localPosition = replayReference.InverseTransformPoint(source.transform.position);
+            mesh.transform.localRotation = Quaternion.Inverse(replayReference.rotation) * source.transform.rotation;
+            var scale = replayReference.lossyScale;
             var sourceScale = source.transform.lossyScale;
             mesh.transform.localScale = new Vector3(sourceScale.x / scale.x, sourceScale.y / scale.y, sourceScale.z / scale.z);
             mesh.AddComponent<MeshFilter>().sharedMesh = source.sharedMesh;
@@ -85,6 +89,7 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
 
         CreateWizard(wizard, material, gripPose);
         _rig?.BindStaff(_staff, gripPose);
+        _drawingYawPivot = gripPose != null ? gripPose.staffPosition : Vector3.zero;
         transform.localScale = Vector3.one * sizeMultiplier;
         _staff.gameObject.SetActive(false);
         _drawer = liveStaff.GetComponent<StaffSpellDrawer>();
@@ -153,12 +158,12 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
             bounds.Encapsulate(renderer.bounds);
 
         var extent = bounds.size;
-        float size = Mathf.Max(extent.y, Mathf.Max(extent.x, extent.z));
+        float size = Mathf.Max(extent.y, Mathf.Max(extent.x, extent.z)) * 0.92f;
         var center = bounds.center;
         if (SpiderGroundQuery.TrySampleTerrainHeight(center, out var ground))
             center.y = Mathf.Max(center.y, ground.y + bounds.extents.y * 0.35f);
 
-        SpiderSpawnFx.Instance?.PlaySpectralPuff(center, size, 0.86f);
+        SpiderSpawnFx.Instance?.PlaySpectralPuff(center, size, 0.78f);
     }
 
     static void ApplyMaterial(Renderer renderer, Material material, int count)
@@ -245,11 +250,19 @@ public sealed class StaffTutorialPlayback : MonoBehaviour
         }
 
         SetPose(_staff, first.staff, next.staff, t);
+        var localTip = Vector3.Lerp(first.tip, next.tip, t);
+        if (_lesson > 0 && first.staff.tracked)
+        {
+            _staff.SetLocalPositionAndRotation(
+                _drawingYawPivot + DrawingYaw * (_staff.localPosition - _drawingYawPivot),
+                DrawingYaw * _staff.localRotation);
+            localTip = _drawingYawPivot + DrawingYaw * (localTip - _drawingYawPivot);
+        }
         Vector3 tipOffset = first.staff.tracked && _rig != null
             ? _rig.Move(Time.unscaledDeltaTime, Time.unscaledTime, _lesson > 0 && time > _take.cueTime)
             : Vector3.zero;
 
-        var tip = transform.TransformPoint(Vector3.Lerp(first.tip, next.tip, t)) + tipOffset;
+        var tip = transform.TransformPoint(localTip) + tipOffset;
         UpdateDrawing(tip, first.staff.tracked && _lesson > 0 && time >= _trailStartTime && time <= _take.cueTime);
 
         while (_cue < _cues.Length && time >= _cues[_cue])

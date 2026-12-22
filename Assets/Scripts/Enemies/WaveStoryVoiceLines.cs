@@ -141,7 +141,28 @@ public class WaveStoryVoiceLines : MonoBehaviour
 
     void Start()
     {
+        StartCoroutine(PreloadStoryVoice());
         StartCoroutine(IntroRoutine());
+    }
+
+    IEnumerator PreloadStoryVoice()
+    {
+        foreach (var clip in new[] { voiceline1, voiceline2, voiceline3, voiceline4, voiceline5, voiceline6, voiceline7 })
+        {
+            RequestAudioData(clip);
+            yield return null;
+        }
+        foreach (var clip in introReminderClips)
+        {
+            RequestAudioData(clip);
+            yield return null;
+        }
+    }
+
+    static void RequestAudioData(AudioClip clip)
+    {
+        if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
+            clip.LoadAudioData();
     }
 
     IEnumerator IntroRoutine()
@@ -243,8 +264,7 @@ public class WaveStoryVoiceLines : MonoBehaviour
         if (clip == null)
             return;
 
-        if (clip.loadState != AudioDataLoadState.Loaded)
-            clip.LoadAudioData();
+        RequestAudioData(clip);
 
         _queue.Enqueue(clip);
 
@@ -263,8 +283,11 @@ public class WaveStoryVoiceLines : MonoBehaviour
             if (clip == null || _source == null)
                 continue;
 
-            while (Time.unscaledTime < _nextResponseTime)
+            while (Time.unscaledTime < _nextResponseTime || clip.loadState == AudioDataLoadState.Loading)
                 yield return null;
+
+            if (clip.loadState == AudioDataLoadState.Failed)
+                continue;
 
             _source.clip = clip;
             _source.volume = volume;

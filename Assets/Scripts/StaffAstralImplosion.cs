@@ -108,22 +108,21 @@ public class StaffAstralImplosion : MonoBehaviour
     {
         Warmup();
 
-        var ground = SnapToGround(hiddenPosition);
-        var auraRoot = CreateAuraVisual(ground, auraLifetime);
+        // Ground snapping would pull this warm-up back into the visible level.
+        var auraRoot = CreateAuraVisual(hiddenPosition, auraLifetime);
         if (auraRoot != null)
             Destroy(auraRoot, 0.2f);
 
         if (outerSpaceClip != null)
         {
             EnsureOuterSpaceAudio();
-            _outerSpaceSource.transform.position = ground;
+            _outerSpaceSource.transform.position = hiddenPosition;
             _outerSpaceSource.clip = outerSpaceClip;
             _outerSpaceSource.volume = 0f;
             _outerSpaceSource.Play();
             _outerSpaceSource.Stop();
         }
 
-        Physics.Raycast(ground + Vector3.up * 0.5f, Vector3.down, out _, 4f, ~0, QueryTriggerInteraction.Ignore);
     }
 
     public void PlayImplosion(Vector3 center, bool impactHeightResolved = false)
