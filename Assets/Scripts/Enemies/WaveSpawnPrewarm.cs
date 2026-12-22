@@ -48,16 +48,11 @@ public class WaveSpawnPrewarm : MonoBehaviour
         } while (rig != null && (!OVRPlugin.GetNodeOrientationTracked(OVRPlugin.Node.Head) ||
                                  !OVRPlugin.GetNodePositionTracked(OVRPlugin.Node.Head)));
 
-        // Allow the floor/stage origin to settle before reading the initial head height.
+        // Allow the tracking origin to settle before aligning the heading.
         yield return new WaitForSecondsRealtime(0.25f);
 
         if (rig == null || rig.centerEyeAnchor == null)
             yield break;
-
-        float headHeight = rig.centerEyeAnchor.position.y - rig.transform.position.y;
-        // A near-zero tracked head height indicates an eye-relative pose without usable floor height.
-        if (headHeight < 0.65f)
-            rig.transform.position += Vector3.up * (1.4f - headHeight);
 
         var headsetForward = Vector3.ProjectOnPlane(rig.centerEyeAnchor.forward, Vector3.up);
         if (headsetForward.sqrMagnitude >= 0.001f)

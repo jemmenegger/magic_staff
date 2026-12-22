@@ -99,3 +99,8 @@ Assets/Resources/DevAgentSettings.asset
 
 # Wit.ai server access token (copy from MagicStaffWitConfiguration.asset.example)
 Assets/Voice/MagicStaffWitConfiguration.asset
+
+# Local submission materials and generated files
+/documentation/
+.DS_Store
+/*_BurstDebugInformation_DoNotShip/
