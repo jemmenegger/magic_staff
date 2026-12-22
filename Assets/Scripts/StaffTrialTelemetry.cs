@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>Local, per-launch measurements for the Staff V1/V2 Quest trials.</summary>
 internal sealed class StaffTrialTelemetry : MonoBehaviour
 {
-    const string Variant = "v2-current";
+    const string Variant = "v1-current";
     const string GameplayRevision = "a02b052";
     const float MinimumDropoutSeconds = 0.2f;
     const double MaxSampleGapSeconds = 0.5;
