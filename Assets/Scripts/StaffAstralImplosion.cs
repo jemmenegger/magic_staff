@@ -125,13 +125,16 @@ public class StaffAstralImplosion : MonoBehaviour
 
     }
 
-    public void PlayImplosion(Vector3 center, bool impactHeightResolved = false)
+    public void PlayImplosion(Vector3 center, bool impactHeightResolved = false, System.Action<int, string> result = null)
     {
         if (_activeEffects >= maxConcurrentEffects)
+        {
+            result?.Invoke(-1, "astral_effect_limit");
             return;
+        }
 
         Warmup();
-        StartCoroutine(ImplosionRoutine(center, impactHeightResolved));
+        StartCoroutine(ImplosionRoutine(center, impactHeightResolved, result));
     }
 
     public void PlaySpectralImplosion(Vector3 center, float duration)
@@ -141,7 +144,7 @@ public class StaffAstralImplosion : MonoBehaviour
         Destroy(aura, duration);
     }
 
-    IEnumerator ImplosionRoutine(Vector3 center, bool impactHeightResolved)
+    IEnumerator ImplosionRoutine(Vector3 center, bool impactHeightResolved, System.Action<int, string> result)
     {
         _activeEffects++;
         GameObject auraRoot = null;
@@ -155,6 +158,7 @@ public class StaffAstralImplosion : MonoBehaviour
 
             var pulled = GatherSpiders(center);
             SuspendSpiders(pulled);
+            result?.Invoke(pulled.Count, "astral_initial_pull");
             AssignHoldPoints(center, pulled);
 
             var pullTime = Mathf.Max(0f, pullDuration);

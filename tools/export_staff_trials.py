@@ -26,7 +26,7 @@ def read_summaries(folder):
         if summary is None:
             print(f"{path}: no saved summary", file=sys.stderr)
             continue
-        if summary["schema"] != 1:
+        if summary["schema"] not in (1, 2):
             raise ValueError(f"{path}: unsupported schema {summary['schema']}")
         previous = summaries.get(summary["runId"])
         if previous is None or previous["elapsedSeconds"] <= summary["elapsedSeconds"]:
@@ -61,6 +61,26 @@ def make_rows(summaries):
                 row[f"{prefix}_mean_success_seconds"] = (
                     spell["successSeconds"] / spell["succeeded"] if spell["succeeded"] else ""
                 )
+                successes = spell["succeeded"]
+                attempts = successes + spell["failed"]
+                row[f"{prefix}_cast_success_percent"] = 100 * successes / attempts if attempts else ""
+                for key in ("released", "targetHits", "targetMisses", "deliveryInterrupted", "targetsAffected"):
+                    row[f"{prefix}_{key}"] = spell.get(key, "")
+                if "released" in spell:
+                    deliveries = spell["targetHits"] + spell["targetMisses"]
+                    row[f"{prefix}_delivery_unresolved"] = spell["released"] - deliveries - spell["deliveryInterrupted"]
+                    row[f"{prefix}_target_accuracy_percent"] = spell["targetAccuracyPercent"] if deliveries else ""
+                    row[f"{prefix}_mean_delivery_seconds"] = (
+                        spell["resolvedDeliverySeconds"] / deliveries if deliveries else ""
+                    )
+                    row[f"{prefix}_targets_per_hit"] = (
+                        spell["targetsAffected"] / spell["targetHits"] if spell["targetHits"] else ""
+                    )
+                else:
+                    row[f"{prefix}_delivery_unresolved"] = ""
+                    row[f"{prefix}_target_accuracy_percent"] = ""
+                    row[f"{prefix}_mean_delivery_seconds"] = ""
+                    row[f"{prefix}_targets_per_hit"] = ""
             yield row
 
 
