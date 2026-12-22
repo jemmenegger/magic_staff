@@ -20,6 +20,9 @@ internal sealed class StaffTrialTelemetry : MonoBehaviour
         public string spell;
         public int succeeded, failed, interrupted;
         public double successSeconds, failureSeconds;
+        public int released, targetHits, targetMisses, deliveryInterrupted, targetsAffected;
+        public double resolvedDeliverySeconds;
+        public float targetAccuracyPercent = -1;
     }
 
     [Serializable]
@@ -46,14 +49,14 @@ internal sealed class StaffTrialTelemetry : MonoBehaviour
     {
         public string type, phase, detail, spell, outcome;
         public double seconds, duration;
-        public int wave;
+        public int wave, targets;
     }
 
     [Serializable]
     sealed class Checkpoint
     {
         public string type = "summary";
-        public int schema = 1;
+        public int schema = 2;
         public string variant = Variant, gameplayRevision = GameplayRevision;
         public string runId, startedUtc, appVersion, reason;
         public float minimumDropoutSeconds = MinimumDropoutSeconds;
@@ -236,13 +239,61 @@ internal sealed class StaffTrialTelemetry : MonoBehaviour
             _instance.EndAttempt(ref _instance._quick, outcome, reason);
     }
 
-    internal static void QuickSpiderHit()
+    internal static Action<int, string> RecordRitualRelease(StaffSummonKind kind) =>
+        RecordRelease(RitualKind(kind));
+
+    // Negative targets mark an interrupted or unavailable delivery, zero marks a miss.
+    internal static Action<int, string> RecordRelease(CastKind kind)
     {
-        if (_instance == null || !_instance.IsRecording)
+        var recorder = _instance;
+        if (recorder == null || !recorder.IsRecording)
+            return null;
+
+        var all = recorder._summary.all;
+        var phase = recorder.CurrentPhase;
+        var label = recorder.Phase;
+        var wave = recorder._wave;
+        var released = recorder.Now;
+        var index = (int)kind;
+        all.spells[index].released++;
+        phase.spells[index].released++;
+        recorder.Log("spell_released", spell: kind);
+
+        bool resolved = false;
+        return (targets, detail) =>
+        {
+            if (resolved || recorder._finished)
+                return;
+            resolved = true;
+            var duration = recorder.Now - released;
+            CountDelivery(all, kind, targets, duration);
+            CountDelivery(phase, kind, targets, duration);
+            recorder.Log("spell_delivery", detail, kind,
+                targets < 0 ? "interrupted" : targets > 0 ? "hit" : "miss",
+                duration, label, targets, wave);
+        };
+    }
+
+    static void CountDelivery(PhaseStats stats, CastKind kind, int targets, double duration)
+    {
+        var spell = stats.spells[(int)kind];
+        if (targets < 0)
+        {
+            spell.deliveryInterrupted++;
             return;
-        _instance._summary.all.quickSpiderHits++;
-        _instance.CurrentPhase.quickSpiderHits++;
-        _instance.Log("quick_spider_hit");
+        }
+
+        spell.resolvedDeliverySeconds += duration;
+        if (targets == 0)
+        {
+            spell.targetMisses++;
+            return;
+        }
+
+        spell.targetHits++;
+        spell.targetsAffected += targets;
+        if (kind == CastKind.QuickLightning)
+            stats.quickSpiderHits++;
     }
 
     internal static void BeginRitual()
@@ -389,14 +440,14 @@ internal sealed class StaffTrialTelemetry : MonoBehaviour
     }
 
     void Log(string type, string detail = null, CastKind? spell = null, string outcome = null,
-        double duration = 0, string eventPhase = null)
+        double duration = 0, string eventPhase = null, int targets = 0, int? eventWave = null)
     {
         if (_writer == null)
             return;
         Write(new Entry
         {
             type = type, detail = detail, phase = eventPhase ?? Phase, spell = spell?.ToString(),
-            outcome = outcome, seconds = Now, duration = duration, wave = _wave
+            outcome = outcome, seconds = Now, duration = duration, wave = eventWave ?? _wave, targets = targets
         });
     }
 
@@ -411,6 +462,13 @@ internal sealed class StaffTrialTelemetry : MonoBehaviour
         var resolved = stats.successfulCasts + stats.failedCasts;
         if (resolved > 0)
             stats.castSuccessPercent = 100f * stats.successfulCasts / resolved;
+
+        foreach (var spell in stats.spells)
+        {
+            var delivered = spell.targetHits + spell.targetMisses;
+            if (delivered > 0)
+                spell.targetAccuracyPercent = 100f * spell.targetHits / delivered;
+        }
     }
 
     void Save(string reason)

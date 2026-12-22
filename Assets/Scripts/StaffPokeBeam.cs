@@ -216,7 +216,8 @@ public class StaffPokeBeam : MonoBehaviour
         PlayFireSound();
         lightningPostFx ??= StaffLightningPostFX.Instance;
         lightningPostFx?.PulseLightning();
-        StartCoroutine(LightningBoltRoutine(visualOrigin, forward, visualLength, boltHit));
+        var result = StaffTrialTelemetry.RecordRelease(StaffTrialTelemetry.CastKind.QuickLightning);
+        StartCoroutine(LightningBoltRoutine(visualOrigin, forward, visualLength, boltHit, result));
         StaffTrialTelemetry.EndQuick("succeeded", boltHit.didHit ? "beam_hit_surface" : "beam_no_surface_hit");
 #if UNITY_EDITOR
         Debug.Log(
@@ -303,12 +304,13 @@ public class StaffPokeBeam : MonoBehaviour
         StartCoroutine(LightningBoltRoutineInternal(origin, offset.normalized, offset.magnitude, default, spectral: true));
     }
 
-    IEnumerator LightningBoltRoutine(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit)
+    IEnumerator LightningBoltRoutine(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit,
+        System.Action<int, string> result)
     {
         _activeBoltCount++;
         try
         {
-            yield return LightningBoltRoutineInternal(origin, direction, length, boltHit);
+            yield return LightningBoltRoutineInternal(origin, direction, length, boltHit, result: result);
         }
         finally
         {
@@ -316,7 +318,8 @@ public class StaffPokeBeam : MonoBehaviour
         }
     }
 
-    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit, bool spectral = false)
+    IEnumerator LightningBoltRoutineInternal(Vector3 origin, Vector3 direction, float length, BoltHitInfo boltHit,
+        System.Action<int, string> result = null, bool spectral = false)
     {
         direction.Normalize();
         var right = Vector3.Cross(direction, Vector3.up);
@@ -373,12 +376,15 @@ public class StaffPokeBeam : MonoBehaviour
                 {
                     headDistance = length;
                     travelDone = true;
+                    if (!boltHit.didHit)
+                        result?.Invoke(0, "no_surface_hit");
                 }
 
                 if (boltHit.didHit && !hitSoundPlayed && previousHead < length && headDistance >= length)
                 {
                     PlayHitSound(boltHit.hitPoint, length);
-                    TryDamageSpider(boltHit.hitCollider, boltHit.hitPoint);
+                    bool hitSpider = TryDamageSpider(boltHit.hitCollider, boltHit.hitPoint);
+                    result?.Invoke(hitSpider ? 1 : 0, hitSpider ? "spider_hit" : "no_live_spider_at_contact");
                     BeamHit?.Invoke(boltHit.hitCollider);
                     hitSoundPlayed = true;
                 }
@@ -495,17 +501,18 @@ public class StaffPokeBeam : MonoBehaviour
             StaffSpatialSfxPool.Category.Combat);
     }
 
-    static void TryDamageSpider(Collider hitCollider, Vector3 hitPoint)
+    static bool TryDamageSpider(Collider hitCollider, Vector3 hitPoint)
     {
         if (hitCollider == null)
-            return;
+            return false;
 
         var spider = hitCollider.GetComponentInParent<SpiderEnemy>();
-        if (spider != null)
-        {
-            spider.TakeBeamDamage(hitPoint);
-            StaffTrialTelemetry.QuickSpiderHit();
-        }
+        if (spider == null)
+            return false;
+
+        bool wasAlive = !spider.IsDead;
+        spider.TakeBeamDamage(hitPoint);
+        return wasAlive;
     }
 
     void EnsureFireAudio()
