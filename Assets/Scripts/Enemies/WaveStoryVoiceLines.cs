@@ -132,6 +132,8 @@ public class WaveStoryVoiceLines : MonoBehaviour
 
     void HandleWaveSequenceCompleted()
     {
+        if (voiceline7 == null)
+            StaffTrialTelemetry.FinishTrial(finalVoicePlayed: false);
         EnqueueLineDelayed(voiceline7, postWaveDelaySeconds);
     }
 
@@ -179,9 +181,13 @@ public class WaveStoryVoiceLines : MonoBehaviour
             _source.volume = volume;
             UpdateNarratorPosition();
             _source.Play();
+            bool finalVoiceStarted = clip == voiceline7 && _source.isPlaying;
 
             while (_source.isPlaying)
                 yield return null;
+
+            if (clip == voiceline7)
+                StaffTrialTelemetry.FinishTrial(finalVoiceStarted);
 
             if (gapBetweenLines > 0f && _queue.Count > 0)
                 yield return new WaitForSeconds(gapBetweenLines);

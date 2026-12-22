@@ -236,6 +236,8 @@ public class StaffSpellDrawer : MonoBehaviour
 
     public void ArmDrawing(float seconds)
     {
+        StaffTrialTelemetry.EndRitual("interrupted", "rearmed");
+        StaffTrialTelemetry.BeginRitual();
         ClearComboState();
         _armedUntil = Time.time + seconds;
         _status = "Draw ∞ or spiral!";
@@ -259,6 +261,8 @@ public class StaffSpellDrawer : MonoBehaviour
             return;
 
         ExtendComboWindow(comboWindowSeconds);
+        StaffTrialTelemetry.BeginRitual();
+        StaffTrialTelemetry.RitualInput(StaffSummonKind.InfinityEclipse, voice: true);
         _eclipseVoiceUntil = Time.time + comboWindowSeconds;
         _astralVoiceUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.Eclipse;
@@ -278,6 +282,8 @@ public class StaffSpellDrawer : MonoBehaviour
             return;
 
         ExtendComboWindow(comboWindowSeconds);
+        StaffTrialTelemetry.BeginRitual();
+        StaffTrialTelemetry.RitualInput(StaffSummonKind.SpiralAstral, voice: true);
         _astralVoiceUntil = Time.time + comboWindowSeconds;
         _eclipseVoiceUntil = 0f;
         _queuedEnhancement = QueuedEnhancement.Astral;
@@ -317,6 +323,8 @@ public class StaffSpellDrawer : MonoBehaviour
 
         UpdateComboTimeouts();
         SyncArmedToCombo();
+        if (!IsComboActive())
+            StaffTrialTelemetry.EndRitual("failed", "combo_window_expired");
 
         if (requireVoiceArm && !IsDrawingArmed)
         {
@@ -483,6 +491,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
         if (infinityOk)
         {
+            StaffTrialTelemetry.RitualInput(StaffSummonKind.InfinityEclipse, voice: false);
             if (IsAstralVoiceActive())
             {
                 CancelFailedSummon("Wrong phrase for ∞");
@@ -501,6 +510,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
         if (spiralOk)
         {
+            StaffTrialTelemetry.RitualInput(StaffSummonKind.SpiralAstral, voice: false);
             if (IsEclipseVoiceActive())
             {
                 CancelFailedSummon("Wrong phrase for spiral");
@@ -546,6 +556,8 @@ public class StaffSpellDrawer : MonoBehaviour
     {
         StopDrawingLoop();
         CompleteSummon(kind);
+        StaffTrialTelemetry.EndRitual(crystalSpell != null ? "succeeded" : "interrupted",
+            crystalSpell != null ? "ritual_released" : "crystal_unavailable", kind);
         _lastRecognizeTime = Time.time;
         _status = kind switch
         {
@@ -605,6 +617,7 @@ public class StaffSpellDrawer : MonoBehaviour
 
     void CancelFailedSummon(string reason)
     {
+        StaffTrialTelemetry.EndRitual("failed", reason);
         PlayCancelSound();
         if (_drawingLoopActive)
             StopDrawingLoop();
