@@ -12,7 +12,7 @@ public class WaveStoryVoiceLines : MonoBehaviour
     [Tooltip("Seconds after level load before voiceline 1 plays.")]
     [SerializeField] float introDelaySeconds = 10f;
     [Tooltip("Seconds of silence before the next reminder while waiting for begin.")]
-    [SerializeField] Vector2 introReminderDelayRange = new(15f, 20f);
+    [SerializeField] Vector2 introReminderDelayRange = new(8f, 12f);
     [SerializeField] AudioClip[] introReminderClips = System.Array.Empty<AudioClip>();
     [Tooltip("Pause after \"begin\" before voiceline 2.")]
     [SerializeField] float beginDelaySeconds = 1f;
@@ -283,11 +283,15 @@ public class WaveStoryVoiceLines : MonoBehaviour
             if (clip == null || _source == null)
                 continue;
 
-            while (Time.unscaledTime < _nextResponseTime || clip.loadState == AudioDataLoadState.Loading)
+            float loadDeadline = Time.unscaledTime + 5f;
+            while (clip.loadState == AudioDataLoadState.Loading && Time.unscaledTime < loadDeadline)
                 yield return null;
 
-            if (clip.loadState == AudioDataLoadState.Failed)
+            if (clip.loadState is AudioDataLoadState.Failed or AudioDataLoadState.Loading)
                 continue;
+
+            while (Time.unscaledTime < _nextResponseTime)
+                yield return null;
 
             _source.clip = clip;
             _source.volume = volume;

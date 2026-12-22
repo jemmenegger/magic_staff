@@ -39,6 +39,8 @@ Unity VR project for magic staff / wand tracking on Meta Quest using OpenXR and 
 
 5. Open `Assets/StaffTrackingTest.unity` and build for Android (Quest). Grant microphone permission on first run.
 
+For Quick Lightning, give the staff a short forward jab followed by a light pullback.
+
 ## Project Structure
 
 | Path | Description |

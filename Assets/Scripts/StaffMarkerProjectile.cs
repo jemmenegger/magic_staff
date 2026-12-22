@@ -50,6 +50,11 @@ public class StaffMarkerProjectile : MonoBehaviour
 
     void OnDisable()
     {
+        if (_fireRoutine != null)
+        {
+            StopCoroutine(_fireRoutine);
+            _fireRoutine = null;
+        }
         StopChargeHaptics();
     }
 
@@ -88,19 +93,27 @@ public class StaffMarkerProjectile : MonoBehaviour
 
     public event System.Action<StaffSummonKind> SpellImpacted;
 
-    public void Fire(StaffSummonKind kind)
+    StaffSummonKind _pendingKind;
+
+    public bool IsPending(StaffSummonKind kind) => _fireRoutine != null && _pendingKind == kind;
+
+    public void Fire(StaffSummonKind kind, System.Action<StaffSummonKind> onActivated, System.Action onMiss)
     {
+        if (launchPoint == null || IsPending(kind))
+            return;
+
         if (_fireRoutine != null)
         {
             StopCoroutine(_fireRoutine);
             StopChargeHaptics();
         }
 
-        _fireRoutine = StartCoroutine(FireRoutine(kind));
+        _pendingKind = kind;
+        _fireRoutine = StartCoroutine(FireRoutine(kind, onActivated, onMiss));
         PulseCastConfirmHaptic();
     }
 
-    IEnumerator FireRoutine(StaffSummonKind kind)
+    IEnumerator FireRoutine(StaffSummonKind kind, System.Action<StaffSummonKind> onActivated, System.Action onMiss)
     {
         try
         {
@@ -155,8 +168,10 @@ public class StaffMarkerProjectile : MonoBehaviour
                 yield return null;
             }
 
-            if (stuck)
-                PlaySummonAtImpact(kind, impactPoint, impactNormal, boundaryImpact);
+            if (!stuck)
+                onMiss?.Invoke();
+            else if (PlaySummonAtImpact(kind, impactPoint, impactNormal, boundaryImpact))
+                onActivated?.Invoke(kind);
         }
         finally
         {
@@ -340,17 +355,21 @@ public class StaffMarkerProjectile : MonoBehaviour
             : impactNormal;
     }
 
-    void PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal, bool boundaryImpact)
+    bool PlaySummonAtImpact(StaffSummonKind kind, Vector3 impactPoint, Vector3 impactNormal, bool boundaryImpact)
     {
         switch (kind)
         {
             case StaffSummonKind.InfinityEclipse:
-                eclipseStrike?.PlayStrike(impactPoint, impactNormal, NotifyEclipseImpact, impactHeightResolved: boundaryImpact);
-                break;
+                return eclipseStrike != null
+                    && eclipseStrike.PlayStrike(impactPoint, impactNormal, NotifyEclipseImpact, impactHeightResolved: boundaryImpact);
             case StaffSummonKind.SpiralAstral:
-                astralImplosion?.PlayImplosion(impactPoint, impactHeightResolved: boundaryImpact);
+                if (astralImplosion == null || !astralImplosion.PlayImplosion(impactPoint, impactHeightResolved: boundaryImpact))
+                    return false;
+
                 SpellImpacted?.Invoke(kind);
-                break;
+                return true;
+            default:
+                return false;
         }
     }
 

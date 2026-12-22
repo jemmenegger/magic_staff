@@ -106,13 +106,14 @@ public class StaffEclipseLightningStrike : MonoBehaviour
         PreloadClips(strikeClips);
     }
 
-    public void PlayStrike(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded = null,
+    public bool PlayStrike(Vector3 impactPoint, Vector3 impactNormal, System.Action onBoltLanded = null,
         bool impactHeightResolved = false)
     {
         if (_activeStrikes >= maxConcurrentStrikes)
-            return;
+            return false;
 
         StartCoroutine(StrikeRoutine(impactPoint, impactNormal, onBoltLanded, impactHeightResolved));
+        return true;
     }
 
     public void PlaySpectralStrike(Vector3 impactPoint)

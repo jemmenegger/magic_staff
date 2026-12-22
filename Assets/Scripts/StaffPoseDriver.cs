@@ -130,13 +130,9 @@ public class StaffPoseDriver : MonoBehaviour
                 if (listener == null)
                     listener = head.gameObject.AddComponent<AudioListener>();
                 listener.enabled = true;
-                activeListeners = 1;
             }
         }
 
-        Debug.Log($"MageStaffVR Audio: listeners={activeListeners}, volume={AudioListener.volume}, "
-            + $"paused={AudioListener.pause}, spatializer={AudioSettings.GetSpatializerPluginName()}, "
-            + $"rate={AudioSettings.outputSampleRate}", this);
     }
 
     void BindHands()

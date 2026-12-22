@@ -125,13 +125,14 @@ public class StaffAstralImplosion : MonoBehaviour
 
     }
 
-    public void PlayImplosion(Vector3 center, bool impactHeightResolved = false)
+    public bool PlayImplosion(Vector3 center, bool impactHeightResolved = false)
     {
         if (_activeEffects >= maxConcurrentEffects)
-            return;
+            return false;
 
         Warmup();
         StartCoroutine(ImplosionRoutine(center, impactHeightResolved));
+        return true;
     }
 
     public void PlaySpectralImplosion(Vector3 center, float duration)

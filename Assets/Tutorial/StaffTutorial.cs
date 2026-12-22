@@ -35,7 +35,7 @@ public sealed class StaffTutorial : MonoBehaviour
     [SerializeField] AudioClip specterSummonClip;
     [SerializeField] AudioClip specterDismissClip;
     [SerializeField, Range(0f, 1f)] float specterCueVolume = 0.45f;
-    [SerializeField, Min(5f)] float reminderDelay = 18f;
+    [SerializeField, Min(5f)] float reminderDelay = 10f;
 
     WaveDirector _director;
     WaveStoryVoiceLines _narrator;
@@ -154,10 +154,10 @@ public sealed class StaffTutorial : MonoBehaviour
         _narrator = GetComponent<WaveStoryVoiceLines>();
         _voice = staff.GetComponent<StaffVoiceSummon>();
         _beam.BeamHit += HandleBeamHit;
-        _beam.ThrustStarted += HandleInteraction;
+        _beam.ThrustStarted += HandleThrustStarted;
         _projectile.SpellImpacted += HandleSpellImpact;
         if (_voice != null)
-            _voice.SpellInputAccepted += HandleInteraction;
+            _voice.SpellInputAccepted += HandleSpellInput;
 
         HasStarted = true;
         InputLocked = true;
@@ -347,7 +347,7 @@ public sealed class StaffTutorial : MonoBehaviour
         while (_practice)
         {
             yield return null;
-            if (Time.unscaledTime - _lastInteraction < 40f || _narrator.IsPlaying)
+            if (Time.unscaledTime - _lastInteraction < 20f || _narrator.IsPlaying)
                 continue;
             lastPracticeReminder = WaveStoryVoiceLines.ChooseReminder(2, lastPracticeReminder);
             yield return PlayLine($"Practice_Reminder{lastPracticeReminder + 1:00}", reminder: true);
@@ -415,6 +415,23 @@ public sealed class StaffTutorial : MonoBehaviour
         ResumeListening();
     }
 
+    void HandleThrustStarted()
+    {
+        if (_practice || (_canCompleteLesson && _lesson == 0))
+            HandleInteraction();
+    }
+
+    void HandleSpellInput(StaffSummonKind? spell)
+    {
+        if (_practice || (_canCompleteLesson && !LessonPassed && _lesson > 0
+            && (!spell.HasValue || IsCurrentRitual(spell.Value))))
+            HandleInteraction();
+    }
+
+    bool IsCurrentRitual(StaffSummonKind spell) =>
+        (_lesson == 1 && spell == StaffSummonKind.InfinityEclipse)
+        || (_lesson == 2 && spell == StaffSummonKind.SpiralAstral);
+
     void HandleInteraction()
     {
         _lastInteraction = Time.unscaledTime;
@@ -439,9 +456,7 @@ public sealed class StaffTutorial : MonoBehaviour
 
     void HandleSpellImpact(StaffSummonKind spell)
     {
-        if (_canCompleteLesson && !LessonPassed
-            && ((_lesson == 1 && spell == StaffSummonKind.InfinityEclipse)
-                || (_lesson == 2 && spell == StaffSummonKind.SpiralAstral)))
+        if (_canCompleteLesson && !LessonPassed && IsCurrentRitual(spell))
         {
             HandleInteraction();
             _lessonPassedAt = Time.unscaledTime;
@@ -465,11 +480,11 @@ public sealed class StaffTutorial : MonoBehaviour
         if (_beam != null)
             _beam.BeamHit -= HandleBeamHit;
         if (_beam != null)
-            _beam.ThrustStarted -= HandleInteraction;
+            _beam.ThrustStarted -= HandleThrustStarted;
         if (_projectile != null)
             _projectile.SpellImpacted -= HandleSpellImpact;
         if (_voice != null)
-            _voice.SpellInputAccepted -= HandleInteraction;
+            _voice.SpellInputAccepted -= HandleSpellInput;
         if (_demo != null)
             Destroy(_demo);
         if (_ghostMaterial != null)

@@ -17,9 +17,9 @@ public class StaffPokeBeam : MonoBehaviour
     [SerializeField] StaffLightningPostFX lightningPostFx;
 
     [Header("Poke detection")]
-    [SerializeField] float forwardSpeedThreshold = 1.1f;
-    [SerializeField] float backwardSpeedThreshold = 0.85f;
-    [SerializeField] float pokeWindow = 0.35f;
+    [SerializeField] float forwardSpeedThreshold = 1.0f;
+    [SerializeField] float backwardSpeedThreshold = 0.4f;
+    [SerializeField] float pokeWindow = 0.45f;
     [SerializeField] float maxLateralRatio = 0.55f;
     [SerializeField] float minAxialDominance = 1.4f;
     [SerializeField] float pokeCooldown = 0.55f;

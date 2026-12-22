@@ -72,7 +72,6 @@ public class StaffCrystalSpell : MonoBehaviour
     [SerializeField] bool previewTintWhileQueued = true;
     [SerializeField] float queuedPreviewTintStrength = 0.58f;
     [SerializeField] float queuedPreviewFadeSeconds = 0.25f;
-    [SerializeField] bool logCrystalSetup;
 
     [Header("Eclipse tint (blue — infinity + eclipse phrase)")]
     [SerializeField] Color eclipseBaseTint = new(0.68f, 0.58f, 1.42f, 1f);
@@ -155,7 +154,6 @@ public class StaffCrystalSpell : MonoBehaviour
         CacheIdleState();
         EnsureAudio();
         ApplyStage1Idle();
-        LogCrystalSetup("Awake");
     }
 
     void Start()
@@ -205,8 +203,6 @@ public class StaffCrystalSpell : MonoBehaviour
 
         if (_crystalSlots.Count == 0)
             Debug.LogWarning("StaffCrystalSpell: no crystal renderer found under staff.", this);
-        else
-            LogCrystalSetup("ResolveCrystalRenderers");
     }
 
     void AddRendererSlots(Renderer renderer, float tintWeight)
@@ -241,21 +237,6 @@ public class StaffCrystalSpell : MonoBehaviour
         }
 
         return false;
-    }
-
-    void LogCrystalSetup(string phase)
-    {
-        if (!logCrystalSetup)
-            return;
-
-        for (var i = 0; i < _crystalSlots.Count; i++)
-        {
-            var slot = _crystalSlots[i];
-            var materialName = slot.RuntimeMaterial != null ? slot.RuntimeMaterial.name : "(none)";
-            Debug.Log(
-                $"StaffCrystalSpell [{phase}] slot {i}: {slot.Renderer?.name} mat[{slot.MaterialIndex}]={materialName} idleBase={slot.IdleBase} idleEmission={slot.IdleEmission}",
-                slot.Renderer);
-        }
     }
 
     void CacheIdleState()

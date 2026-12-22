@@ -195,38 +195,44 @@ public class StaffSpellDrawer : MonoBehaviour
         _voiceDeadline = Mathf.Min(_armedUntil, _voiceDeadline + 1.5f);
     }
 
-    public void NotifyEclipseVoice()
+    public bool NotifyEclipseVoice()
     {
         if (!HasActiveDrawingSession || WaveDirector.Instance?.IsTutorialInputLocked == true)
-            return;
+            return false;
 
-        if (eclipseCooldown != null && !eclipseCooldown.IsReady)
-            return;
+        if (markerProjectile != null && markerProjectile.IsPending(StaffSummonKind.InfinityEclipse)
+            || (eclipseCooldown != null && !eclipseCooldown.IsReady))
+            return false;
         if (CancelIfVoiceDeadlineExpired())
-            return;
+            return false;
 
         _trailDrawState = TrailDrawState.InfinityEclipse;
         crystalSpell?.NotifyEclipseQueued();
         eclipseCooldown?.NotifySpellQueued();
         ApplyTrailSessionLook(_trailDrawState);
+        bool newlyRecognised = !HasCheck(SpellCheck.EclipseVoice);
         RecordCheck(SpellCheck.EclipseVoice);
+        return newlyRecognised;
     }
 
-    public void NotifyAstralVoice()
+    public bool NotifyAstralVoice()
     {
         if (!HasActiveDrawingSession || WaveDirector.Instance?.IsTutorialInputLocked == true)
-            return;
+            return false;
 
-        if (astralCooldown != null && !astralCooldown.IsReady)
-            return;
+        if (markerProjectile != null && markerProjectile.IsPending(StaffSummonKind.SpiralAstral)
+            || (astralCooldown != null && !astralCooldown.IsReady))
+            return false;
         if (CancelIfVoiceDeadlineExpired())
-            return;
+            return false;
 
         _trailDrawState = TrailDrawState.SpiralAstral;
         crystalSpell?.NotifyAstralQueued();
         astralCooldown?.NotifySpellQueued();
         ApplyTrailSessionLook(_trailDrawState);
+        bool newlyRecognised = !HasCheck(SpellCheck.AstralVoice);
         RecordCheck(SpellCheck.AstralVoice);
+        return newlyRecognised;
     }
 
     void BeginTrailSession()
@@ -254,7 +260,7 @@ public class StaffSpellDrawer : MonoBehaviour
         if (!IsDrawingArmed)
         {
             if (_trailSessionActive)
-                CancelFailedSummon("Drawing window expired");
+                CancelFailedSummon();
             return;
         }
 
@@ -364,7 +370,7 @@ public class StaffSpellDrawer : MonoBehaviour
             (_checks & (SpellCheck.EclipseVoice | SpellCheck.AstralVoice)) != SpellCheck.None)
             return false;
 
-        CancelFailedSummon("No spell name recognized in the first half of the drawing window");
+        CancelFailedSummon();
         return true;
     }
 
@@ -389,15 +395,12 @@ public class StaffSpellDrawer : MonoBehaviour
         return false;
     }
 
-    public event System.Action<StaffSummonKind> ComboCompleted;
-
     void FinishCombo(StaffSummonKind kind)
     {
         StopDrawingLoop();
         CompleteSummon(kind);
         _lastRecognizeTime = Time.time;
         ClearComboState();
-        ComboCompleted?.Invoke(kind);
     }
 
     void ClearComboState()
@@ -418,10 +421,10 @@ public class StaffSpellDrawer : MonoBehaviour
     public void CancelForTutorialNarration()
     {
         if (_trailSessionActive)
-            CancelFailedSummon("Listening to the Head Wizard");
+            CancelFailedSummon();
     }
 
-    void CancelFailedSummon(string reason)
+    void CancelFailedSummon()
     {
         PlayCancelSound();
         if (_drawingLoopActive)
@@ -429,9 +432,6 @@ public class StaffSpellDrawer : MonoBehaviour
         crystalSpell?.NotifySpellCancelled();
         ClearComboState();
         _lastRecognizeTime = Time.time;
-#if UNITY_EDITOR
-        Debug.Log($"StaffSpellDrawer: summon cancelled — {reason}", this);
-#endif
     }
 
     void CompleteSummon(StaffSummonKind kind)
@@ -443,8 +443,11 @@ public class StaffSpellDrawer : MonoBehaviour
         }
 
         crystalSpell.ActivateSummon(kind);
-        markerProjectile?.Fire(kind);
+        markerProjectile?.Fire(kind, StartCooldown, PlayCancelSound);
+    }
 
+    void StartCooldown(StaffSummonKind kind)
+    {
         switch (kind)
         {
             case StaffSummonKind.InfinityEclipse:
@@ -1004,11 +1007,14 @@ public class StaffSpellDrawer : MonoBehaviour
         int sampleCount = Mathf.Max(2, count / 7);
         float startRadius = AveragePlanarRadius(_projectedScratch, 0, sampleCount);
         float endRadius = AveragePlanarRadius(_projectedScratch, count - sampleCount, sampleCount);
-        if (startRadius < minSpiralOuterRadius * 0.65f || startRadius > maxSpiralOuterRadius * 1.1f)
+        bool outward = endRadius > startRadius;
+        float outerRadius = outward ? endRadius : startRadius;
+        float innerRadius = outward ? startRadius : endRadius;
+        if (outerRadius < minSpiralOuterRadius * 0.65f || outerRadius > maxSpiralOuterRadius * 1.1f)
             return false;
 
-        float shrink = (startRadius - endRadius) / Mathf.Max(startRadius, 1e-4f);
-        return shrink >= minSpiralShrink && RadiusTrendsInward(_projectedScratch);
+        float radiusChange = (outerRadius - innerRadius) / Mathf.Max(outerRadius, 1e-4f);
+        return radiusChange >= minSpiralShrink && RadiusTrendsInward(_projectedScratch, outward);
     }
 
     void ProjectStroke(Vector3 center, Vector3 axisU, Vector3 axisV)
@@ -1045,20 +1051,18 @@ public class StaffSpellDrawer : MonoBehaviour
         return sum / Mathf.Max(end - start, 1);
     }
 
-    static bool RadiusTrendsInward(List<Vector2> points)
+    static bool RadiusTrendsInward(List<Vector2> points, bool reverse)
     {
         var bucketCount = 4;
         var bucketSize = points.Count / bucketCount;
         if (bucketSize < 2)
             return true;
 
-        var previous = AveragePlanarRadius(points, 0, bucketSize);
+        var previous = AveragePlanarRadius(points, reverse ? points.Count - bucketSize : 0, bucketSize);
         var decreases = 0;
         for (var bucket = 1; bucket < bucketCount; bucket++)
         {
-            var start = bucket * bucketSize;
-            if (start >= points.Count)
-                break;
+            var start = reverse ? points.Count - (bucket + 1) * bucketSize : bucket * bucketSize;
 
             var radius = AveragePlanarRadius(points, start, bucketSize);
             if (radius < previous * 0.98f)

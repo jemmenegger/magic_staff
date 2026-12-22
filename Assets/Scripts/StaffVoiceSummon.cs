@@ -62,7 +62,7 @@ public class StaffVoiceSummon : MonoBehaviour
     bool _tutorialNarration;
     bool _voiceReady;
     WaveStoryVoiceLines _narrator;
-    public event System.Action SpellInputAccepted;
+    public event System.Action<StaffSummonKind?> SpellInputAccepted;
     Coroutine _bootCoroutine;
     string[] _beginIntentList;
     string[] _beginKeywordList;
@@ -245,16 +245,59 @@ public class StaffVoiceSummon : MonoBehaviour
 
     void OnFullTranscription(string text)
     {
+        if (!HandleFinalTranscription(text))
+            OnTranscription(text);
+    }
+
+    bool HandleFinalTranscription(string text)
+    {
         if (_tutorialNarration)
-            return;
+            return true;
+
+        if (TryStandaloneAlias(text))
+            return true;
 
         if (!FilterReminderEcho)
-        {
-            OnTranscription(text);
-            return;
-        }
+            return false;
 
         OnReminderTranscription(text);
+        return true;
+    }
+
+    // Match common mishearings only as a complete final utterance. Several of
+    // these words can also appear in conversation or in the narrator's lines.
+    bool TryStandaloneAlias(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var phrase = Regex.Replace(text.Trim().TrimEnd('.', ',', '!', '?'), @"\s+", " ").ToLowerInvariant();
+        switch (phrase)
+        {
+            case "back in":
+            case "beginn":
+                TriggerBegin();
+                return true;
+            case "summon":
+            case "summon spell":
+            case "whale":
+            case "unwhale":
+            case "unavailable":
+            case "available":
+            case "bail":
+                TriggerArmDrawing();
+                return true;
+            case "eclipse after":
+            case "seven skies":
+                TriggerEclipse();
+                return true;
+            case "implosion":
+            case "asto implosion":
+                TriggerAstral();
+                return true;
+            default:
+                return false;
+        }
     }
 
     void OnReminderTranscription(string text, bool allowBegin = true)
@@ -327,17 +370,14 @@ public class StaffVoiceSummon : MonoBehaviour
 
     void OnResponse(WitResponseNode response)
     {
-        if (_tutorialNarration || response == null)
+        if (response == null)
             return;
 
-        if (FilterReminderEcho)
-        {
-            OnReminderTranscription(response.GetTranscription());
+        var transcription = response.GetTranscription();
+        if (HandleFinalTranscription(transcription))
             return;
-        }
 
         var intent = response.GetIntentName();
-        var transcription = response.GetTranscription();
         if (!string.IsNullOrWhiteSpace(transcription) &&
             (ContainsAnyKeyword(transcription, _eclipseKeywordList) || ContainsAnyKeyword(transcription, _astralKeywordList)))
         {
@@ -495,8 +535,10 @@ public class StaffVoiceSummon : MonoBehaviour
         if (spellDrawer == null)
             return;
 
+        bool startedDrawing = !spellDrawer.HasActiveDrawingSession;
         spellDrawer.ArmDrawing(drawWindowSeconds);
-        SpellInputAccepted?.Invoke();
+        if (startedDrawing)
+            SpellInputAccepted?.Invoke(null);
     }
 
     void TriggerEclipse()
@@ -514,8 +556,8 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         _lastEclipseTime = Time.time;
 
-        spellDrawer.NotifyEclipseVoice();
-        SpellInputAccepted?.Invoke();
+        if (spellDrawer.NotifyEclipseVoice())
+            SpellInputAccepted?.Invoke(StaffSummonKind.InfinityEclipse);
     }
 
     void TriggerAstral()
@@ -533,7 +575,7 @@ public class StaffVoiceSummon : MonoBehaviour
             return;
         _lastAstralTime = Time.time;
 
-        spellDrawer.NotifyAstralVoice();
-        SpellInputAccepted?.Invoke();
+        if (spellDrawer.NotifyAstralVoice())
+            SpellInputAccepted?.Invoke(StaffSummonKind.SpiralAstral);
     }
 }

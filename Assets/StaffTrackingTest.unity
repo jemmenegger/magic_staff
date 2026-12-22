@@ -10469,9 +10469,9 @@ MonoBehaviour:
   shaftBase: {fileID: 1087099987}
   beamMaterial: {fileID: 2100000, guid: e2d1c0b9a8f765432109876543210fed, type: 2}
   lightningPostFx: {fileID: 0}
-  forwardSpeedThreshold: 1.1
-  backwardSpeedThreshold: 0.85
-  pokeWindow: 0.35
+  forwardSpeedThreshold: 1
+  backwardSpeedThreshold: 0.4
+  pokeWindow: 0.45
   maxLateralRatio: 0.55
   minAxialDominance: 1.4
   pokeCooldown: 0.55
@@ -10562,7 +10562,6 @@ MonoBehaviour:
   previewTintWhileQueued: 1
   queuedPreviewTintStrength: 0.42
   queuedPreviewFadeSeconds: 0.25
-  logCrystalSetup: 0
   eclipseBaseTint: {r: 0.68, g: 0.58, b: 1.42, a: 1}
   eclipseEmissionTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
   eclipseLightTint: {r: 0.42, g: 0.72, b: 2.15, a: 1}
@@ -12226,7 +12225,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WaveStoryVoiceLines
   waveDirector: {fileID: 1999100003}
   introDelaySeconds: 10
-  introReminderDelayRange: {x: 15, y: 20}
+  introReminderDelayRange: {x: 8, y: 12}
   introReminderClips:
   - {fileID: 8300000, guid: cbc67c4bffdf444bbc81b9a21c4850af, type: 3}
   - {fileID: 8300000, guid: d1eb6941e4be435388db9e075a4e7c9a, type: 3}
@@ -12334,7 +12333,7 @@ MonoBehaviour:
   specterSummonClip: {fileID: 8300000, guid: 7a446fbe3037408c9e614bd10d5c538a, type: 3}
   specterDismissClip: {fileID: 8300000, guid: 7414a2df848a4a4980db2cb0ac366301, type: 3}
   specterCueVolume: 0.45
-  reminderDelay: 18
+  reminderDelay: 10
 --- !u!1 &1999100020
 GameObject:
   m_ObjectHideFlags: 0
