@@ -85,6 +85,7 @@ public class WaveDirector : MonoBehaviour
             return false;
 
         _wavesStarted = true;
+        StaffTrialTelemetry.StartTrial();
         WavesBegun?.Invoke();
         StartCoroutine(BeginWhenReady());
         return true;
@@ -147,6 +148,7 @@ public class WaveDirector : MonoBehaviour
                 _activeWaveIndex = waveIndex;
                 _clearedSpawners.Clear();
 
+                StaffTrialTelemetry.WaveStarted(waveIndex);
                 WaveStarted?.Invoke(waveIndex);
 
                 if (waveIndex == 0 && firstWaveSpawnDelay > 0f)
@@ -162,6 +164,7 @@ public class WaveDirector : MonoBehaviour
                 while (_clearedSpawners.Count < _spawners.Count)
                     yield return null;
 
+                StaffTrialTelemetry.WaveCleared();
                 WaveCleared?.Invoke(waveIndex);
 
                 if (delayBetweenWaves > 0f && waveIndex < WaveCount - 1)

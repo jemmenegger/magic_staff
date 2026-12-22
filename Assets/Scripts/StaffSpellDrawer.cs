@@ -176,6 +176,7 @@ public class StaffSpellDrawer : MonoBehaviour
         ClearComboState();
         _armedUntil = Time.time + seconds;
         _voiceDeadline = Time.time + seconds * 0.5f;
+        StaffTrialTelemetry.BeginRitual();
         BeginTrailSession();
     }
 
@@ -374,6 +375,9 @@ public class StaffSpellDrawer : MonoBehaviour
             return false;
 
         _checks |= check;
+        var kind = check is SpellCheck.EclipseVoice or SpellCheck.EclipseShape
+            ? StaffSummonKind.InfinityEclipse : StaffSummonKind.SpiralAstral;
+        StaffTrialTelemetry.RitualInput(kind, check is SpellCheck.EclipseVoice or SpellCheck.AstralVoice);
         if (HasCheck(SpellCheck.Eclipse))
         {
             FinishCombo(StaffSummonKind.InfinityEclipse);
@@ -395,6 +399,8 @@ public class StaffSpellDrawer : MonoBehaviour
     {
         StopDrawingLoop();
         CompleteSummon(kind);
+        StaffTrialTelemetry.EndRitual(crystalSpell != null ? "succeeded" : "interrupted",
+            crystalSpell != null ? "ritual_released" : "crystal_unavailable", kind);
         _lastRecognizeTime = Time.time;
         ClearComboState();
         ComboCompleted?.Invoke(kind);
@@ -418,11 +424,12 @@ public class StaffSpellDrawer : MonoBehaviour
     public void CancelForTutorialNarration()
     {
         if (_trailSessionActive)
-            CancelFailedSummon("Listening to the Head Wizard");
+            CancelFailedSummon("Listening to the Head Wizard", interrupted: true);
     }
 
-    void CancelFailedSummon(string reason)
+    void CancelFailedSummon(string reason, bool interrupted = false)
     {
+        StaffTrialTelemetry.EndRitual(interrupted ? "interrupted" : "failed", reason);
         PlayCancelSound();
         if (_drawingLoopActive)
             StopDrawingLoop();

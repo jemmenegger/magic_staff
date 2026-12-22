@@ -196,6 +196,7 @@ public class StaffPoseDriver : MonoBehaviour
         if (controllerTracked)
         {
             _activeDriver = DriverHand.None;
+            StaffTrialTelemetry.ObservePose(StaffTrialTelemetry.PoseSource.Controller);
             DriveStaff(GetWorldPose(OVRInput.Controller.RTouch));
             TryLearnGripAnchors(leftOk, rightOk, leftWorld, rightWorld);
             _wasControllerTracked = true;
@@ -216,6 +217,7 @@ public class StaffPoseDriver : MonoBehaviour
 
             if (TrySingleHandPose(_activeDriver, contact, out var grabbablePose))
             {
+                StaffTrialTelemetry.ObservePose(StaffTrialTelemetry.PoseSource.Hand);
                 DriveStaff(grabbablePose);
                 _previousDriver = _activeDriver;
                 return;
@@ -224,6 +226,8 @@ public class StaffPoseDriver : MonoBehaviour
 
         _previousDriver = DriverHand.None;
 
+        StaffTrialTelemetry.ObservePose(_hasStaffPose
+            ? StaffTrialTelemetry.PoseSource.Frozen : StaffTrialTelemetry.PoseSource.Unavailable);
         if (_hasStaffPose)
             DriveStaff(_staffPose);
     }

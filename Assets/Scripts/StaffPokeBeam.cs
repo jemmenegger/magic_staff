@@ -99,8 +99,12 @@ public class StaffPokeBeam : MonoBehaviour
         if (penTip == null)
             return;
 
+        if (_phase == PokePhase.ThrustForward && Time.time - _forwardPhaseStart > pokeWindow)
+            StaffTrialTelemetry.EndQuick("failed", "retraction_not_detected");
+
         if (SpellDrawSlowMotion.IsActive || WaveDirector.Instance?.IsTutorialInputLocked == true)
         {
+            StaffTrialTelemetry.EndQuick("interrupted", "input_locked");
             _phase = PokePhase.Idle;
             _lastTipPos = penTip.position;
             _hasLastTipPos = true;
@@ -141,6 +145,7 @@ public class StaffPokeBeam : MonoBehaviour
                 {
                     _phase = PokePhase.ThrustForward;
                     _forwardPhaseStart = Time.time;
+                    StaffTrialTelemetry.BeginQuick();
                     _peakForwardSpeed = axial;
                     ThrustStarted?.Invoke();
                 }
@@ -198,7 +203,10 @@ public class StaffPokeBeam : MonoBehaviour
             return;
 
         if (_activeBoltCount >= maxConcurrentBolts)
+        {
+            StaffTrialTelemetry.EndQuick("interrupted", "bolt_limit");
             return;
+        }
 
         forward.Normalize();
         var tipOrigin = penTip.position;
@@ -209,6 +217,7 @@ public class StaffPokeBeam : MonoBehaviour
         lightningPostFx ??= StaffLightningPostFX.Instance;
         lightningPostFx?.PulseLightning();
         StartCoroutine(LightningBoltRoutine(visualOrigin, forward, visualLength, boltHit));
+        StaffTrialTelemetry.EndQuick("succeeded", boltHit.didHit ? "beam_hit_surface" : "beam_no_surface_hit");
 #if UNITY_EDITOR
         Debug.Log(
             $"StaffPokeBeam: lightning {visualLength:F2}m{(boltHit.didHit ? " (hit)" : "")} (peak {peakForwardSpeed:F1} m/s)",
@@ -492,7 +501,11 @@ public class StaffPokeBeam : MonoBehaviour
             return;
 
         var spider = hitCollider.GetComponentInParent<SpiderEnemy>();
-        spider?.TakeBeamDamage(hitPoint);
+        if (spider != null)
+        {
+            spider.TakeBeamDamage(hitPoint);
+            StaffTrialTelemetry.QuickSpiderHit();
+        }
     }
 
     void EnsureFireAudio()
